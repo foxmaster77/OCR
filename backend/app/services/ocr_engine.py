@@ -35,6 +35,7 @@ class OcrBlock:
     text: str
     bbox: list[float]  # [x0, y0, x1, y1] in preview PNG pixel coordinates
     confidence: float
+    layout_bbox: list[float] | None = None  # Deskewed coordinates for horizontal row clustering
 
 
 @dataclass
@@ -385,7 +386,17 @@ class OcrEngineManager:
 
                 # Only apply coordinate inverse transform when doc classifier didn't internally rotate
                 mapped_box = raw_box if doc_angle in (90, 180, 270) else map_box_to_original(raw_box, prep)
-                blocks.append(OcrBlock(text=clean_text, bbox=mapped_box, confidence=round(conf, 4)))
+                layout_box = (
+                    [
+                        round(raw_box[0] * prep.scale_x, 2),
+                        round(raw_box[1] * prep.scale_y, 2),
+                        round(raw_box[2] * prep.scale_x, 2),
+                        round(raw_box[3] * prep.scale_y, 2),
+                    ]
+                    if (prep.inv_affine is not None and doc_angle not in (90, 180, 270))
+                    else None
+                )
+                blocks.append(OcrBlock(text=clean_text, bbox=mapped_box, confidence=round(conf, 4), layout_bbox=layout_box))
                 confidences.append(conf)
 
         mean_conf = round(sum(confidences) / len(confidences), 4) if confidences else None

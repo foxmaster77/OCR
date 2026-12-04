@@ -411,3 +411,12 @@ def export_csv(db: Session = Depends(get_db)):
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="pharma_ocr_report.csv"'},
     )
+
+
+@router.get("/benchmark")
+def get_benchmark_results():
+    """Return actual measured parser/OCR benchmark metrics (never fabricated)."""
+    bench_path = Path(__file__).resolve().parents[2] / "tests" / "artifacts" / "parser_benchmark.json"
+    if not bench_path.exists():
+        return {"status": "not_run", "message": "Run backend/tests/benchmark_parser.py to generate measured metrics."}
+    return json.loads(bench_path.read_text(encoding="utf-8"))

@@ -1,0 +1,168 @@
+{
+  "layouts_evaluated": 11,
+  "field_accuracy": {
+    "invoice_number": {
+      "matched": 11,
+      "total": 11,
+      "accuracy_pct": 100.0
+    },
+    "grand_total": {
+      "matched": 11,
+      "total": 11,
+      "accuracy_pct": 100.0
+    },
+    "product_name": {
+      "matched": 20,
+      "total": 20,
+      "accuracy_pct": 100.0
+    },
+    "batch_number": {
+      "matched": 20,
+      "total": 20,
+      "accuracy_pct": 100.0
+    },
+    "expiry_date": {
+      "matched": 20,
+      "total": 20,
+      "accuracy_pct": 100.0
+    },
+    "quantity": {
+      "matched": 20,
+      "total": 20,
+      "accuracy_pct": 100.0
+    },
+    "prices": {
+      "matched": 20,
+      "total": 20,
+      "accuracy_pct": 100.0
+    },
+    "complete_rows": {
+      "matched": 20,
+      "total": 20,
+      "accuracy_pct": 100.0
+    }
+  },
+  "per_layout": [
+    {
+      "layout_id": "L01_bordered_cgst",
+      "description": "Bordered CGST+SGST invoice",
+      "method": "pdfplumber_native",
+      "duration_ms": 24,
+      "invoice_number_ok": true,
+      "grand_total_ok": true,
+      "rows_extracted": 2,
+      "rows_expected": 2,
+      "failures": []
+    },
+    {
+      "layout_id": "L02_borderless_ptr",
+      "description": "Borderless invoice (Particulars, B.No, PTR, Net Amount)",
+      "method": "pdfplumber_native",
+      "duration_ms": 20,
+      "invoice_number_ok": true,
+      "grand_total_ok": true,
+      "rows_extracted": 2,
+      "rows_expected": 2,
+      "failures": []
+    },
+    {
+      "layout_id": "L03_igst_scheme_disc",
+      "description": "Interstate IGST with Free/Scheme qty and Disc%",
+      "method": "pdfplumber_native",
+      "duration_ms": 17,
+      "invoice_number_ok": true,
+      "grand_total_ok": true,
+      "rows_extracted": 1,
+      "rows_expected": 1,
+      "failures": []
+    },
+    {
+      "layout_id": "L04_multiline_product",
+      "description": "Multi-line wrapped product name + Mfg subline",
+      "method": "pdfplumber_native",
+      "duration_ms": 16,
+      "invoice_number_ok": true,
+      "grand_total_ok": true,
+      "rows_extracted": 1,
+      "rows_expected": 1,
+      "failures": []
+    },
+    {
+      "layout_id": "L05_multipage_repeated_header",
+      "description": "2-page invoice with repeated table header",
+      "method": "pdfplumber_native",
+      "duration_ms": 27,
+      "invoice_number_ok": true,
+      "grand_total_ok": true,
+      "rows_extracted": 2,
+      "rows_expected": 2,
+      "failures": []
+    },
+    {
+      "layout_id": "L06_missing_fields",
+      "description": "Intentionally missing batch & GSTIN (must remain null)",
+      "method": "pdfplumber_native",
+      "duration_ms": 17,
+      "invoice_number_ok": true,
+      "grand_total_ok": true,
+      "rows_extracted": 2,
+      "rows_expected": 2,
+      "failures": []
+    },
+    {
+      "layout_id": "L07_ambiguous_batches",
+      "description": "Lookalike batch IDs (B0O1I5S8, O10I2S5B8) preserved verbatim",
+      "method": "pdfplumber_native",
+      "duration_ms": 18,
+      "invoice_number_ok": true,
+      "grand_total_ok": true,
+      "rows_extracted": 2,
+      "rows_expected": 2,
+      "failures": []
+    },
+    {
+      "layout_id": "L08_diverse_dates",
+      "description": "Mixed date & expiry precision (MM/YY, MMM-YYYY, DD/MM/YYYY)",
+      "method": "pdfplumber_native",
+      "duration_ms": 19,
+      "invoice_number_ok": true,
+      "grand_total_ok": true,
+      "rows_extracted": 3,
+      "rows_expected": 3,
+      "failures": []
+    },
+    {
+      "layout_id": "L09_indian_currency_roundoff",
+      "description": "Indian lakh-grouped commas + negative round-off",
+      "method": "pdfplumber_native",
+      "duration_ms": 17,
+      "invoice_number_ok": true,
+      "grand_total_ok": true,
+      "rows_extracted": 1,
+      "rows_expected": 1,
+      "failures": []
+    },
+    {
+      "layout_id": "L10_low_quality_skewed_ocr",
+      "description": "1.8 deg skewed low-contrast JPEG via real PaddleOCR",
+      "method": "paddleocr",
+      "duration_ms": 33987,
+      "invoice_number_ok": true,
+      "grand_total_ok": true,
+      "rows_extracted": 2,
+      "rows_expected": 2,
+      "failures": []
+    },
+    {
+      "layout_id": "L11_headerless_cont_pts",
+      "description": "Headerless page-2 continuation + PTS rate column",
+      "method": "pdfplumber_native",
+      "duration_ms": 32,
+      "invoice_number_ok": true,
+      "grand_total_ok": true,
+      "rows_extracted": 2,
+      "rows_expected": 2,
+      "failures": []
+    }
+  ]
+}
