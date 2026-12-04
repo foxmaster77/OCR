@@ -60,7 +60,7 @@ try {
     $BackendProc = Start-Process -FilePath $PythonExe -ArgumentList "-m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000" -PassThru -NoNewWindow
 
     Write-Host "Starting PHARMA OCR Frontend (http://localhost:5173)..." -ForegroundColor Cyan
-    $FrontendProc = Start-Process -FilePath "npm.cmd" -ArgumentList "run dev -- --host 127.0.0.1 --port 5173 --strictPort" -WorkingDirectory (Join-Path $Root "frontend") -PassThru -NoNewWindow
+    $FrontendProc = Start-Process -FilePath "node.exe" -ArgumentList "node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort" -WorkingDirectory (Join-Path $Root "frontend") -PassThru -NoNewWindow
 
     $Deadline = [DateTime]::UtcNow.AddSeconds(90)
     $BackendHealthy = $false
@@ -103,11 +103,21 @@ try {
 } finally {
     Write-Host ""
     Write-Host "Shutting down PHARMA OCR services..." -ForegroundColor Yellow
-    if ($BackendProc -and -not $BackendProc.HasExited) {
-        Stop-Process -Id $BackendProc.Id -Force -ErrorAction SilentlyContinue
+    # Ctrl+C reaches the services through the shared console. Allow Uvicorn
+    # to drain requests and finish its application shutdown before fallback.
+    $CleanExit = $true
+    foreach ($Service in @($BackendProc, $FrontendProc)) {
+        if ($null -eq $Service -or $Service.HasExited) { continue }
+        if (-not $Service.WaitForExit(15000)) {
+            $CleanExit = $false
+            Write-Warning "Service PID $($Service.Id) exceeded the shutdown grace period."
+            & taskkill.exe /PID $Service.Id /T /F | Out-Null
+            if ($LASTEXITCODE -ne 0 -and -not $Service.HasExited) {
+                Write-Warning "Service PID $($Service.Id) could not be stopped."
+            }
+        }
     }
-    if ($FrontendProc -and -not $FrontendProc.HasExited) {
-        & taskkill.exe /PID $FrontendProc.Id /T /F | Out-Null
+    if ($CleanExit) {
+        Write-Host "Local services stopped." -ForegroundColor Green
     }
-    Write-Host "Stopped cleanly." -ForegroundColor Green
 }

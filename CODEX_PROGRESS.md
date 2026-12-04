@@ -22,7 +22,7 @@ npm.cmd --prefix frontend run test:e2e
 powershell -ExecutionPolicy Bypass -File .\start.ps1
 ```
 
-The complete backend suite finished with **26 passed**. The frontend TypeScript and Vite production build passed. The PowerShell launcher passed its syntax check and an isolated startup smoke test. The frontend returned HTTP 200 and the backend reported a connected database and warmed OCR model. The noninteractive cleanup still saw a listener after one second, so graceful shutdown was not verified. Playwright passed the isolated end-to-end rerun in about 1 minute 42 seconds, including the Rapid and Precision request checks and Research Lab measurements. The earlier concurrent run timed out on the rotated scan.
+The complete backend suite finished with **26 passed**. The frontend TypeScript and Vite production build passed. The PowerShell launcher passed its syntax check and an isolated startup smoke test. The frontend returned HTTP 200 and the backend reported a connected database and warmed OCR model. Two separate Windows console runs sent Ctrl+C to the idle, ready launcher with the OCR model warmed and an isolated database. In both runs Uvicorn logged application shutdown completion, the launcher exited with code 0, and ports 8000 and 5173 closed. Playwright passed the isolated end-to-end rerun in about 1 minute 42 seconds, including the Rapid and Precision request checks and Research Lab measurements. The earlier concurrent run timed out on the rotated scan.
 
 Updated browser screenshots are written to `frontend/test-results/browser-qa` for desktop, tablet and mobile. The passing run captured 32 screenshots. The existing test flow visits the review, inventory, reports and security views and checks mode selection on single and bulk uploads.
 
