@@ -137,12 +137,13 @@ async def upload_invoice(
     except IngestionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    clean_name = Path(file.filename or "invoice").name
     file_hash = compute_sha256(content)
-    stored_path = save_uploaded_file(file.filename or "invoice", content, ext)
+    stored_path = save_uploaded_file(clean_name, content, ext)
 
     invoice = Invoice(
         file_hash=file_hash,
-        original_filename=file.filename or stored_path.name,
+        original_filename=clean_name or stored_path.name,
         file_path=str(stored_path),
         mime_type=mime_type,
         status=InvoiceStatus.NEEDS_REVIEW.value,
@@ -341,6 +342,8 @@ def get_invoice_detail(invoice_id: int, db: Session = Depends(get_db)) -> Invoic
 
 @router.get("/invoices/{invoice_id}/pages/{page_num}")
 def get_invoice_page_image(invoice_id: int, page_num: int, db: Session = Depends(get_db)):
+    if page_num < 1:
+        raise HTTPException(status_code=400, detail="Page number must be >= 1.")
     invoice = db.get(Invoice, invoice_id)
     if invoice is None:
         raise HTTPException(status_code=404, detail="Invoice not found.")
