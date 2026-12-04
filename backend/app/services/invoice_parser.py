@@ -545,41 +545,45 @@ def parse_pharmacy_invoice(
             if re.search(r"\b(?:Payment|Terms|Due\s*Date|NEFT|RTGS|UPI|Credit\s*Days)\b", line_text, re.IGNORECASE):
                 payment_lines.append(line_text)
 
-            # Check each block individually as well as whole line for paired CGST/SGST on one row
-            for blk in line:
-                bt = blk.text.strip()
-                if re.search(r"\bCGST\b", bt, re.IGNORECASE):
-                    val = _extract_last_amount(bt)
-                    if val is not None:
-                        cgst_amount = val
-                        header_evidence["cgst_amount"] = _make_evidence(bt, page.page_number, list(blk.bbox), blk.confidence, 0.92)
-                if re.search(r"\bSGST\b", bt, re.IGNORECASE):
-                    val = _extract_last_amount(bt)
-                    if val is not None:
-                        sgst_amount = val
-                        header_evidence["sgst_amount"] = _make_evidence(bt, page.page_number, list(blk.bbox), blk.confidence, 0.92)
-                if re.search(r"\bIGST\b", bt, re.IGNORECASE):
-                    val = _extract_last_amount(bt)
-                    if val is not None:
-                        igst_amount = val
-                        header_evidence["igst_amount"] = _make_evidence(bt, page.page_number, list(blk.bbox), blk.confidence, 0.92)
-
-            # If CGST and SGST were split into label/value blocks on the same line
-            if cgst_amount is None and re.search(r"\bCGST\b", line_text, re.IGNORECASE) and not re.search(r"\bSGST\b", line_text, re.IGNORECASE):
-                val = _extract_last_amount(line_text)
+            # Match CGST / SGST / IGST even when paired on the same visual line with separate word blocks
+            m_cgst = re.search(
+                r"\bCGST\b[^0-9\r\n]*(?:\d+(?:\.\d+)?\s*%[:\s\-]*)?(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d+)?)",
+                line_text,
+                re.IGNORECASE,
+            )
+            if m_cgst:
+                val = parse_indian_decimal(m_cgst.group(1))
                 if val is not None:
                     cgst_amount = val
-                    header_evidence["cgst_amount"] = _make_evidence(line_text, page.page_number, line_box, avg_c, 0.9)
-            if sgst_amount is None and re.search(r"\bSGST\b", line_text, re.IGNORECASE) and not re.search(r"\bCGST\b", line_text, re.IGNORECASE):
-                val = _extract_last_amount(line_text)
+                    header_evidence["cgst_amount"] = _make_evidence(
+                        m_cgst.group(0), page.page_number, line_box, avg_c, 0.92, normalized_value=val
+                    )
+
+            m_sgst = re.search(
+                r"\bSGST\b[^0-9\r\n]*(?:\d+(?:\.\d+)?\s*%[:\s\-]*)?(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d+)?)",
+                line_text,
+                re.IGNORECASE,
+            )
+            if m_sgst:
+                val = parse_indian_decimal(m_sgst.group(1))
                 if val is not None:
                     sgst_amount = val
-                    header_evidence["sgst_amount"] = _make_evidence(line_text, page.page_number, line_box, avg_c, 0.9)
-            if igst_amount is None and re.search(r"\bIGST\b", line_text, re.IGNORECASE):
-                val = _extract_last_amount(line_text)
+                    header_evidence["sgst_amount"] = _make_evidence(
+                        m_sgst.group(0), page.page_number, line_box, avg_c, 0.92, normalized_value=val
+                    )
+
+            m_igst = re.search(
+                r"\bIGST\b[^0-9\r\n]*(?:\d+(?:\.\d+)?\s*%[:\s\-]*)?(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d+)?)",
+                line_text,
+                re.IGNORECASE,
+            )
+            if m_igst:
+                val = parse_indian_decimal(m_igst.group(1))
                 if val is not None:
                     igst_amount = val
-                    header_evidence["igst_amount"] = _make_evidence(line_text, page.page_number, line_box, avg_c, 0.9)
+                    header_evidence["igst_amount"] = _make_evidence(
+                        m_igst.group(0), page.page_number, line_box, avg_c, 0.92, normalized_value=val
+                    )
 
             if re.search(r"\b(?:Taxable\s*(?:Amount|Value)|Sub\s*Total|Subtotal)\b", line_text, re.IGNORECASE):
                 val = _extract_last_amount(line_text)

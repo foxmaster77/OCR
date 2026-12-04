@@ -1,92 +1,67 @@
 # PHARMA OCR — Final Test & Production Readiness Report
 
 **Date:** 2026-12-04  
-**Scope:** End-to-End API, OCR Pipeline, Pharmacy Parser, Database Persistence, Security, Frontend Build, and Startup Readiness Audit.
+**Scope:** Full Backend, OCR Pipeline, Pharmacy Parser, Automated Playwright Browser E2E (all 8 views across 3 viewports), Persistence, Security, and Build Verification.
 
 ---
 
 ## 1. Test Summary
 
-### Passed Automated Suites (`pytest backend/tests -v`: **14 / 14 Passed** in `221.04s`)
+### Backend Automated Suite (`pytest backend/tests -v`: **14 / 14 Passed** in `284.77s`)
 1. `test_e2e_persistence.py::test_live_e2e_workflow_and_restart_persistence` — **PASSED**
-   - Started live `uvicorn` HTTP server, uploaded native PDF, scanned PDF (`paddleocr`), 90°-rotated PNG (`paddleocr`), and missing-batch PDF.
-   - Verified missing critical field detection (`MISSING_BATCH_NUMBER`), blocked approval on unresolved errors (HTTP 400), manual field correction (`PUT /api/invoices/{id}/draft`), explicit approval (`POST /api/invoices/{id}/approve`), duplicate approval idempotency (second approve did not double inventory quantity `12.000`), invoice rejection (`REJECTED`), OpenPyXL Excel workbook verification (`Invoices` & `Inventory` sheets), rejection of path-traversal/invalid/corrupted/empty uploads (HTTP 400), and full process kill + restart persistence against SQLite.
+   - Live `uvicorn` HTTP workflow: native PDF, scanned PDF (`paddleocr`), 90°-rotated PNG (`paddleocr`), missing-batch warning & blocked approval, draft edit, idempotent approval (`12.000` qty preserved on duplicate approve), rejection, OpenPyXL Excel validation, path-traversal/corrupt/empty upload rejection (HTTP 400), and full process kill + restart persistence.
 2. `test_foundation.py` (3/3) — **PASSED**
-   - `/api/health`, `/api/dashboard/stats`, PDF ingestion, draft save, idempotent approval, corrupted/unsupported upload rejection.
-3. `test_ocr_pipeline.py` (3/3) — **PASSED**
-   - Real CPU `PaddleOCR` on 90°-rotated raster PNG, scanned PDF, multi-page native PDF (`pdfplumber_native`), and 3.2°-skewed low-contrast JPEG.
-4. `test_parser_intelligence.py` (3/3) — **PASSED**
-   - Missing fields kept `null` (never fabricated), ambiguous lookalike batch characters (`B0O1I5S8`, `O10I2S5B8`) preserved verbatim and flagged, multi-line product name + `Mfg:` subline reconstruction, Indian lakh-comma currency & negative round-off (`Decimal`).
-5. `test_store_management.py` (2/2) — **PASSED**
-   - File-hash OCR caching (`+hash_cache`) + duplicate rejection without blocking original approval, `expired` / `expiring_soon` inventory filters, and `/api/benchmark`.
-6. `test_validator_financial.py` (2/2) — **PASSED**
-   - `Decimal` line-item/subtotal/grand-total mismatch detection, `RATE_EXCEEDS_MRP`, `EXPIRED_STOCK`, and duplicate invoice detection without mutating source values.
+3. `test_ocr_pipeline.py` (3/3) — **PASSED** (real CPU `PaddleOCR` on rotated PNG, scanned PDF, multi-page native PDF, skewed low-contrast JPEG)
+4. `test_parser_intelligence.py` (3/3) — **PASSED** (`null` missing fields, ambiguous batch lookalikes preserved verbatim, multi-line product/Mfg reconstruction, Indian currency `Decimal`)
+5. `test_store_management.py` (2/2) — **PASSED** (file-hash OCR cache, rejected-duplicate isolation, expiry filters, `/api/benchmark`)
+6. `test_validator_financial.py` (2/2) — **PASSED** (`Decimal` line/subtotal/grand-total checks, `RATE_EXCEEDS_MRP`, `EXPIRED_STOCK`, duplicate detection)
 
-### Frontend Build & Live Proxy Checks
-- `cd frontend; npm run build` (`tsc -b && vite build`) — **PASSED** in `10.08s` (`0` TypeScript errors, `dist/` bundle generated).
-- Live Vite proxy verification (`http://localhost:5173`): `/` returned HTTP `200`, `/api/health` returned `{"status":"ok","database_connected":true,"ocr_backend":"paddleocr+pdfplumber"}`, `/api/benchmark` returned HTTP `200`.
+### Automated Playwright Browser E2E (`cd frontend; npm run test:e2e`: **1 / 1 Passed** in `1.8m`)
+Executed in headless Google Chrome via `@playwright/test` against an isolated temporary SQLite database and Vite proxy (`frontend/e2e/pharma-ocr.spec.ts`):
+- **All 8 views verified:** Overview (`/`), Scan Invoice (`/upload`), OCR Review Workspace (`/review/:id`), Invoice History (`/invoices`), Inventory (`/inventory`), Suppliers (`/suppliers`), Reports (`/reports`), and Research Lab (`/research-lab`).
+- **Verified interactions:** Live KPI counts, Recharts monthly spend chart, Light/Dark mode toggle, corrupted PDF upload rejection, drag-and-drop duplicate upload detection + blocked approval + rejection, native PDF upload, 90°-rotated PNG upload with real CPU PaddleOCR (`PW-ROT-103` -> batch `PAN882` with `Confirm O/0/I/1`), split-screen preview (`naturalWidth > 0`), zoom, `OCR boxes` toggle, SVG field/row bounding-box highlighting, adding/deleting rows, editing fields, `Save draft`, `Verify & approve` + reload persistence, supplier search, real Excel (`.xlsx`) & CSV (`.csv`) downloads, and zero console/page/404/5xx errors.
+- **Responsive Viewports Verified (`scrollWidth <= innerWidth + 2`):**
+  - Desktop `1440x900` (12 screenshots in `artifacts/browser-qa/desktop-1440x900/`)
+  - Tablet `768x1024` + drawer navigation (8 screenshots in `artifacts/browser-qa/tablet-768x1024/`)
+  - Mobile `390x844` + drawer navigation (8 screenshots in `artifacts/browser-qa/mobile-390x844/`)
 
-### Incomplete / Blocked Check
-- **Browser Subagent Interactive QA (`Browser QA Auditor`):** **FAILED / INTERRUPTED** (`RESOURCE_EXHAUSTED (code 429)` while paused on the webview upload approval step on `http://localhost:5173/upload`). Because no `BROWSER_HOST_FACTS` completion message arrived, interactive browser-click verification across `/review/:id`, `/invoices`, `/inventory`, `/suppliers`, `/reports`, and `/research-lab` is **not** claimed as browser-verified.
-
----
-
-## 2. Actual Measured OCR & Parser Accuracy
-
-### 7-Case OCR Pipeline Benchmark (`OCR_BENCHMARK.md`, via `POST /api/invoices/upload?run_ocr=true`)
-- **OCR Model Singleton Reused Across Requests:** `True`
-- **Native PDF & 2-Page PDF (`pdfplumber_native`):** `33.0–33.5 ms/page`, `0.0%` CER, `0.0%` WER, `100%` rows matched, `100%` valid bounding boxes (`42/42`, `76/76`), `0` missing critical tokens.
-- **Clean PNG, 90°-Rotated PNG, Blurry JPEG, Scanned PDF, 5-Row Raster (`paddleocr`):** `26,123–54,754 ms/page` on CPU, `9.22%–14.63%` CER / `5.56%–9.76%` WER (driven by visual top-band reading order vs ground-truth line order), `100%` rows matched (`2/2` and `5/5`), `100%` valid bounding boxes (`29/29`, `53/53`), `0` missing critical tokens.
-
-### 11-Layout Pharmacy Intelligence Evaluation (`PARSER_BENCHMARK.md`, via `POST /api/invoices/upload?run_ocr=true`)
-Evaluated on 11 unseen synthetic layouts (`L01`–`L11`, including skewed low-contrast JPEG OCR on `L10`):
-- `invoice_number`: **11 / 11 (100.0%)**
-- `grand_total`: **11 / 11 (100.0%)**
-- `product_name`: **20 / 20 (100.0%)**
-- `batch_number`: **20 / 20 (100.0%)**
-- `expiry_date`: **20 / 20 (100.0%)**
-- `quantity`: **20 / 20 (100.0%)**
-- `prices` (`purchase_rate` + `line_amount`): **20 / 20 (100.0%)**
-- `complete_rows`: **20 / 20 (100.0%)**
+### Frontend Production Build (`cd frontend; npm run build`)
+- `tsc -b && vite build` — **PASSED** in `6.84s` (`0` TypeScript errors).
 
 ---
 
-## 3. Security & Upload Safety Audit
-- **Path Traversal & File Validation:** `save_uploaded_file` strips directory components and sanitizes stems with a `uuid4` prefix; `validate_upload` enforces `.pdf/.jpg/.jpeg/.png` extensions, 25 MB size limit, non-empty payload, and magic-byte header verification (`%PDF`, PNG, JPEG). `get_invoice_page_image` rejects `page_num < 1`.
-- **Secrets Scan:** `Select-String` across `backend/app/**/*.py` and `frontend/src/**/*.ts*` found zero hardcoded API keys, tokens, or passwords.
-- **Data Privacy:** All OCR inference, image storage, and SQLite persistence remain 100% local (`backend/data/` is gitignored).
+## 2. Defects Found & Fixed During Browser QA
+1. **Product Name Column Spillover (`table_reconstructor.py`):** On native PDFs with short `"Product"` headers and wide product names (`"Amoxicillin 500mg Cap"`), `"Cap"` spilled into the adjacent `Batch` column. Fixed by merging intra-cell horizontal phrases on body rows (`gap_factor=0.75`) and extending left-aligned `Product`/`Description` column bounds up to `next_header.x0 - 12`.
+2. **Tablet 7px Horizontal Overflow (`InvoicesPage.tsx`, `ReportsPage.tsx`):** `md:grid-cols-5` / `md:grid-cols-4` with `<input type="date">` overflowed `768px` tablet width by `7px`. Fixed with `sm:grid-cols-2 lg:grid-cols-5` (`lg:grid-cols-4`) and `min-w-0`.
+3. **Missing Favicon 404 (`index.html`):** Added an inline SVG favicon to eliminate browser `/favicon.ico` 404 console errors.
+4. **Paired CGST/SGST Line Extraction (`invoice_parser.py`):** Fixed visual inspection catch where `"CGST 6%: 102.00  SGST 6%: 102.00"` split across separate `pdfplumber` word blocks was skipped; now extracts paired CGST/SGST/IGST values cleanly and reconciles `Taxable + CGST + SGST == Grand Total`.
 
 ---
 
-## 4. Remaining Limitations
-1. **Browser Subagent Coverage Incomplete:** Interactive browser verification was halted by `RESOURCE_EXHAUSTED (code 429)` at the upload step; manual walkthrough in Chrome/Edge at `http://localhost:5173` is recommended before departmental demo.
-2. **Synthetic vs. Real Department Invoices:** Benchmarks used synthetic pharmacy layouts; real anonymized supplier invoices from the pharmacy department should be collected and tested to tune supplier templates.
-3. **CPU Latency:** Raster `PaddleOCR` (`PP-OCRv6_medium`, `enable_mkldnn=False` for PaddlePaddle 3.3 CPU stability) takes ~26–55 seconds per page on CPU; native PDFs complete in ~33 ms/page.
-4. **PP-StructureV3 Disabled by Default:** `enable_ppstructure=False` in `config.py` due to stalled `RT-DETR-L_wireless_table_cell_det` download; spatial column-interval table reconstruction handles bordered and borderless tables instead.
+## 3. Measured OCR & Parser Accuracy (Synthetic Suites)
+- **7-Case OCR Pipeline (`OCR_BENCHMARK.md`):** Singleton reused (`True`); native PDFs `33.0–33.5 ms/page` (`0.0%` CER/WER); raster CPU `PaddleOCR` `26.1–54.8 s/page`, `100%` rows matched, `100%` valid bounding boxes, `0` missing critical tokens.
+- **11-Layout Pharmacy Intelligence (`PARSER_BENCHMARK.md`):** `100.0%` exact-match across `invoice_number` (`11/11`), `grand_total` (`11/11`), `product_name`, `batch_number`, `expiry_date`, `quantity`, `prices`, and `complete_rows` (`20/20`).
 
 ---
 
-## 5. Exact Startup Instructions
+## 4. Security & Privacy Audit
+- Path traversal sanitization (`Path(...).name` + `uuid4` prefix), 25 MB limit, magic-byte validation, `page_num < 1` guard, zero hardcoded secrets in `backend/app/` or `frontend/src/`, and 100% local SQLite/filesystem storage.
 
-### Option A — Single Command (Windows PowerShell)
+---
+
+## 5. Remaining Limitations
+1. **Real Department Invoices Pending:** All accuracy measurements used synthetic pharmacy layouts; real anonymized supplier invoices from the pharmacy department should be benchmarked next.
+2. **CPU OCR Latency:** Raster `PaddleOCR` (`PP-OCRv6_medium`, `enable_mkldnn=False`) takes ~26–55s/page on CPU; native PDFs process in ~33ms/page.
+3. **PP-StructureV3 Disabled by Default:** `enable_ppstructure=False` in `config.py`; spatial column-interval reconstruction handles bordered and borderless tables.
+
+---
+
+## 6. Exact Startup Instructions
+
+### Single Command (Windows PowerShell)
 ```powershell
 .\start.ps1
 ```
-Opens:
-- **Frontend Dashboard:** `http://localhost:5173`
-- **Backend API & Swagger Docs:** `http://127.0.0.1:8000/docs`
-
-### Option B — Manual Two-Terminal Startup
-**Terminal 1 (Backend):**
-```powershell
-$env:HF_HUB_DISABLE_XET = "1"
-$env:PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK = "True"
-$env:FLAGS_use_mkldnn = "0"
-$env:PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT = "0"
-.\.venv\Scripts\uvicorn.exe app.main:app --app-dir backend --host 127.0.0.1 --port 8000
-```
-**Terminal 2 (Frontend):**
-```powershell
-cd frontend
-npm run dev
-```
+- **Dashboard:** `http://localhost:5173`
+- **API Docs:** `http://127.0.0.1:8000/docs`
+- **Health Check:** `http://127.0.0.1:8000/api/health`

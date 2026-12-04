@@ -217,6 +217,13 @@ def _compute_col_intervals(header_line: list[Any], page_width: float) -> list[tu
             gap_mid = (cur_lb[2] + nxt_lb[0]) / 2.0
             center_mid = (centers[idx] + centers[idx + 1]) / 2.0
             right = min(gap_mid, center_mid) if nxt_lb[0] > cur_lb[2] else center_mid
+            # Product / description columns are left-aligned and often much wider than their short header label
+            cur_txt = header_line[idx].text.strip().lower()
+            if (
+                any(k in cur_txt for k in ("product", "particular", "description", "item"))
+                and nxt_lb[0] - cur_lb[2] > 40.0
+            ):
+                right = max(right, nxt_lb[0] - 12.0)
 
         intervals.append((left, right))
     return intervals
@@ -310,8 +317,9 @@ def reconstruct_page_tables_rich(
         if len(line) == 1 and len(line[0].text.strip()) <= 1:
             continue
 
+        line_phrases = merge_horizontal_phrases(line, gap_factor=0.75, header_mode=False)
         buckets: list[list[Any]] = [[] for _ in col_intervals]
-        for block in line:
+        for block in line_phrases:
             col_idx = _assign_block_to_column(block, col_intervals)
             buckets[col_idx].append(block)
 
