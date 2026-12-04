@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     max_image_pixels: int = 40_000_000
     max_preprocess_side: int = 2200
     pdf_render_scale: float = 2.0
+    default_ocr_mode: str = "adaptive"  # "rapid" | "adaptive" | "precision"
+    ocr_cpu_threads: int = 8
+    ocr_recognition_batch_size: int = 1
     allowed_extensions: tuple[str, ...] = (".pdf", ".jpg", ".jpeg", ".png")
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     ocr_timeout_seconds: int = 180

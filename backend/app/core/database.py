@@ -1,6 +1,6 @@
 from collections.abc import Generator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import settings
@@ -33,6 +33,14 @@ def init_db() -> None:
     settings.ensure_directories()
     import app.models.entities  # noqa: F401
     Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as connection:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            columns = inspect(connection).get_columns("bulk_jobs")
+            if not any(column["name"] == "ocr_mode" for column in columns):
+                connection.exec_driver_sql(
+                    "ALTER TABLE bulk_jobs ADD COLUMN ocr_mode VARCHAR(16) NOT NULL DEFAULT 'adaptive'"
+                )
 
 
 def get_db() -> Generator[Session, None, None]:

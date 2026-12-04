@@ -88,6 +88,7 @@ def recover_uncertain_fields(
     actor: str = "department_staff",
     conf_threshold: float = 0.85,
     max_regions: int = 12,
+    page_numbers: set[int] | None = None,
 ) -> SelectiveRecoveryResponse:
     """
     Selectively re-run PaddleOCR on cropped, contrast/sharpen-upscaled regions for
@@ -97,6 +98,8 @@ def recover_uncertain_fields(
     page_cache: dict[int, np.ndarray] = {}
 
     def load_page(page_num: int) -> np.ndarray | None:
+        if page_numbers is not None and page_num not in page_numbers:
+            return None
         if page_num not in page_cache:
             p = Path(settings.processed_dir) / str(invoice.id) / f"page_{page_num}.png"
             if not p.exists():

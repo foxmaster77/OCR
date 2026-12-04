@@ -405,6 +405,7 @@ async def upload_invoice(
     file: UploadFile = File(...),
     run_ocr: bool = Query(default=True),
     recover_uncertain: bool = Query(default=False),
+    ocr_mode: str = Query(default="adaptive", pattern="^(rapid|adaptive|precision)$"),
     current_user: User = Depends(require_operator_or_admin),
     db: Session = Depends(get_db),
 ) -> InvoiceDetail:
@@ -428,6 +429,7 @@ async def upload_invoice(
             mime_type=mime_type,
             run_ocr=run_ocr,
             recover_uncertain=recover_uncertain,
+            ocr_mode=ocr_mode,
             actor=current_user.username,
             audit_action="UPLOAD_INVOICE",
         )
@@ -440,6 +442,7 @@ async def upload_invoice(
 @router.post("/invoices/bulk-upload", response_model=BulkJobRead)
 async def bulk_upload_invoices(
     files: list[UploadFile] = File(...),
+    ocr_mode: str = Query(default="adaptive", pattern="^(rapid|adaptive|precision)$"),
     current_user: User = Depends(require_operator_or_admin),
     db: Session = Depends(get_db),
 ) -> BulkJobRead:
@@ -450,7 +453,7 @@ async def bulk_upload_invoices(
         content = await f.read()
         payload.append((f.filename or "invoice", content, f.content_type))
 
-    job = bulk_queue_manager.enqueue_files(db, payload, actor=current_user.username)
+    job = bulk_queue_manager.enqueue_files(db, payload, actor=current_user.username, ocr_mode=ocr_mode)
     return BulkJobRead.model_validate(job)
 
 

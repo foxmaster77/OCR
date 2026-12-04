@@ -53,44 +53,53 @@ $env:FLAGS_use_mkldnn = "0"
 $env:PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT = "0"
 $env:PHARMA_OCR_WARMUP_ON_STARTUP = "true"
 
-Write-Host "Starting PHARMA OCR Backend (http://127.0.0.1:8000)..." -ForegroundColor Cyan
-$BackendProc = Start-Process -FilePath $PythonExe -ArgumentList "-m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000" -PassThru -NoNewWindow
-
-Write-Host "Starting PHARMA OCR Frontend (http://localhost:5173)..." -ForegroundColor Cyan
-$FrontendProc = Start-Process -FilePath "npm.cmd" -ArgumentList "run dev" -WorkingDirectory (Join-Path $Root "frontend") -PassThru -NoNewWindow
-
+$BackendProc = $null
+$FrontendProc = $null
 try {
-    # 4. Health check wait loop (max 30s)
-    $Healthy = $false
-    for ($i = 0; $i -lt 30; $i++) {
-        if ($BackendProc.HasExited) {
-            Write-Host "[ERROR] Backend exited prematurely with code $($BackendProc.ExitCode)." -ForegroundColor Red
-            exit 1
+    Write-Host "Starting PHARMA OCR Backend (http://127.0.0.1:8000)..." -ForegroundColor Cyan
+    $BackendProc = Start-Process -FilePath $PythonExe -ArgumentList "-m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000" -PassThru -NoNewWindow
+
+    Write-Host "Starting PHARMA OCR Frontend (http://localhost:5173)..." -ForegroundColor Cyan
+    $FrontendProc = Start-Process -FilePath "npm.cmd" -ArgumentList "run dev -- --host 127.0.0.1 --port 5173 --strictPort" -WorkingDirectory (Join-Path $Root "frontend") -PassThru -NoNewWindow
+
+    $Deadline = [DateTime]::UtcNow.AddSeconds(90)
+    $BackendHealthy = $false
+    $FrontendHealthy = $false
+    do {
+        if ($BackendProc.HasExited -or $FrontendProc.HasExited) {
+            throw "A PHARMA OCR service exited before startup. Check the terminal output above."
         }
-        try {
-            $Health = & $PythonExe -c "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2); print(r.status)" 2>$null
-            if ($Health -eq "200") {
-                $Healthy = $true
-                break
+        if (-not $BackendHealthy) {
+            try {
+                $Health = Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/health" -TimeoutSec 2
+                $BackendHealthy = $Health.status -eq "ok" -and $Health.database_connected
+            } catch {
+                $BackendHealthy = $false
             }
-        } catch {
-            Start-Sleep -Seconds 1
         }
+        if (-not $FrontendHealthy) {
+            try {
+                $Page = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:5173" -TimeoutSec 2
+                $FrontendHealthy = $Page.StatusCode -eq 200
+            } catch {
+                $FrontendHealthy = $false
+            }
+        }
+        if ($BackendHealthy -and $FrontendHealthy) { break }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $Deadline)
+
+    if (-not ($BackendHealthy -and $FrontendHealthy)) {
+        throw "Startup timed out. Backend ready=$BackendHealthy. Frontend ready=$FrontendHealthy."
     }
 
-    if ($Healthy) {
-        Write-Host ""
-        Write-Host "PHARMA OCR is healthy and running locally!" -ForegroundColor Green
-        Write-Host "  Dashboard : http://localhost:5173"
-        Write-Host "  API Docs  : http://127.0.0.1:8000/docs"
-        Write-Host "  Health    : http://127.0.0.1:8000/api/health"
-        Write-Host "First launch will prompt you to create your initial Administrator account." -ForegroundColor Yellow
-        Write-Host "Press Ctrl+C to stop both services gracefully."
-    } else {
-        Write-Host "[WARN] Backend health endpoint did not respond within 30s; check terminal output above." -ForegroundColor Yellow
+    Write-Host "PHARMA OCR is ready at http://localhost:5173" -ForegroundColor Green
+    Write-Host "First launch prompts you to create the administrator account."
+    Write-Host "Press Ctrl+C to stop the local services."
+    while (-not $BackendProc.HasExited -and -not $FrontendProc.HasExited) {
+        Start-Sleep -Milliseconds 500
     }
-
-    Wait-Process -Id $BackendProc.Id
+    throw "A PHARMA OCR service stopped. Check the terminal output above."
 } finally {
     Write-Host ""
     Write-Host "Shutting down PHARMA OCR services..." -ForegroundColor Yellow
@@ -98,7 +107,7 @@ try {
         Stop-Process -Id $BackendProc.Id -Force -ErrorAction SilentlyContinue
     }
     if ($FrontendProc -and -not $FrontendProc.HasExited) {
-        Stop-Process -Id $FrontendProc.Id -Force -ErrorAction SilentlyContinue
+        & taskkill.exe /PID $FrontendProc.Id /T /F | Out-Null
     }
     Write-Host "Stopped cleanly." -ForegroundColor Green
 }

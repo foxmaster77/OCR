@@ -1,4 +1,5 @@
 export type InvoiceStatus = "DRAFT" | "NEEDS_REVIEW" | "APPROVED" | "REJECTED";
+export type OcrMode = "rapid" | "adaptive" | "precision";
 
 export interface ValidationWarning {
   code: string;

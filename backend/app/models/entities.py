@@ -235,6 +235,7 @@ class BulkJob(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     status: Mapped[str] = mapped_column(String(32), default="QUEUED", nullable=False, index=True)
+    ocr_mode: Mapped[str] = mapped_column(String(16), server_default="adaptive", nullable=False)
     total_files: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     processed_files: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     failed_files: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

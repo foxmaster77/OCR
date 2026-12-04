@@ -57,6 +57,37 @@ function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
+type StoredRecoveryEvidence = {
+  page_number?: number;
+  raw_value?: string | number | null;
+  ocr_confidence?: number | null;
+  recovery_candidates?: Pick<RecoveryCandidate, "profile" | "recovered_text" | "recovered_confidence" | "disagreement">[];
+};
+
+function savedRecoveryCandidates(invoice: InvoiceDetail): RecoveryCandidate[] {
+  const evidenceSources = [
+    { rowIndex: null, json: invoice.header_evidence_json },
+    ...invoice.items.map((item) => ({ rowIndex: item.row_index, json: item.evidence_json })),
+  ];
+
+  return evidenceSources.flatMap(({ rowIndex, json }) =>
+    Object.entries(parseJsonSafe<Record<string, StoredRecoveryEvidence>>(json, {})).flatMap(([field, evidence]) => {
+      const candidates = evidence?.recovery_candidates ?? [];
+      const candidate = candidates[candidates.length - 1];
+      if (!candidate) return [];
+      return [{
+        ...candidate,
+        target: rowIndex === null ? "header" as const : "item" as const,
+        row_index: rowIndex,
+        field,
+        page_number: evidence.page_number ?? 1,
+        original_value: evidence.raw_value == null ? null : String(evidence.raw_value),
+        original_confidence: evidence.ocr_confidence ?? null,
+      }];
+    }),
+  );
+}
+
 export function ReviewWorkspacePage({ userRole = "OPERATOR" }: { userRole?: UserRole }) {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -112,7 +143,7 @@ export function ReviewWorkspacePage({ userRole = "OPERATOR" }: { userRole?: User
       setPageNum(1);
       setItemPage(1);
       setActiveHighlight(null);
-      setRecoveryCandidates([]);
+      setRecoveryCandidates(savedRecoveryCandidates(detail));
       setActiveRowIdx(null);
       setProductSuggestions([]);
       setDraft({
@@ -163,9 +194,9 @@ export function ReviewWorkspacePage({ userRole = "OPERATOR" }: { userRole?: User
     void loadQueueAndInvoice(parsedId && !Number.isNaN(parsedId) ? parsedId : undefined);
   }, [id]);
 
-  const ocrPages = useMemo<OcrPageSnapshot[]>(() => {
-    const parsed = parseJsonSafe<{ pages?: OcrPageSnapshot[] }>(invoice?.raw_ocr_json, {});
-    return parsed.pages || [];
+  const { pages: ocrPages, ocrMode: parsedOcrMode } = useMemo(() => {
+    const parsed = parseJsonSafe<{ pages?: OcrPageSnapshot[]; ocr_mode?: string }>(invoice?.raw_ocr_json, {});
+    return { pages: parsed.pages || [], ocrMode: parsed.ocr_mode || null };
   }, [invoice?.raw_ocr_json]);
 
   const currentOcrPage = ocrPages.find((p) => p.page_number === pageNum) || ocrPages[0];
@@ -472,6 +503,7 @@ export function ReviewWorkspacePage({ userRole = "OPERATOR" }: { userRole?: User
             </div>
             <div className="mt-0.5 text-xs text-slate-500">
               {invoice.original_filename} · Method: <span className="font-mono">{invoice.processing_method || "—"}</span>
+              {parsedOcrMode && ` · Mode: ${parsedOcrMode.toUpperCase()}`}
               {invoice.processing_duration_ms != null && ` · ${invoice.processing_duration_ms} ms`}
             </div>
           </div>
