@@ -14,7 +14,7 @@ Local-first pharmacy purchase invoice digitization and inventory verification sy
 3. **Semantic Intelligence:** Column alias resolution (`Particulars/Item/Product`, `B.No/Lot/Batch`, `Exp.Date`, `Scheme/Free`, `PTR/PTS/Rate`, `MRP`, `Net Amount`), configurable supplier templates, Indian currency (`₹`, lakh commas) & multi-format date/expiry precision (`MONTH` vs `DAY`).
 4. **Confidence & Validation Intelligence:** Separate OCR confidence, extraction confidence, and validation status; ambiguous character flagging (`O/0`, `I/1`, `S/5`, `B/8`) without silent mutation; `Decimal` line/subtotal/tax/grand-total reconciliation; duplicate detection; manual human approval required before any inventory update.
 5. **Prompt 8 Advanced Intelligence & Safety:** Adaptive versioned supplier layout templates (learned only from explicitly approved invoices), selective cropped-region OCR recovery with disagreement preservation, Product Master catalog with strict strength/pack merge protection, single-worker sequential CPU bulk upload queue (`NEEDS_REVIEW`), configurable `30/60/90`-day expiry thresholds, and WAL-safe SQLite backup & integrity-checked restore.
-6. **Prompt 9 Enterprise Hardening:** Server-side RBAC (`ADMIN`, `OPERATOR`, `AUDITOR`), PBKDF2-SHA256 hashing, login rate limiting, expiring HttpOnly sessions, concurrent approval locks, code-split frontend (`18.48 KB` entry chunk), held-out local evaluation framework (`PENDING_REAL_INVOICES`), and operational manuals ([DEPLOYMENT_GUIDE.md](file:///c:/Users/netfl/Downloads/OCR/DEPLOYMENT_GUIDE.md), [SECURITY_REPORT.md](file:///c:/Users/netfl/Downloads/OCR/SECURITY_REPORT.md), [PERFORMANCE_REPORT.md](file:///c:/Users/netfl/Downloads/OCR/PERFORMANCE_REPORT.md), [ENTERPRISE_AUDIT.md](file:///c:/Users/netfl/Downloads/OCR/ENTERPRISE_AUDIT.md)).
+6. **Prompt 9 Enterprise Hardening:** Server-side RBAC (`ADMIN`, `OPERATOR`, `AUDITOR`), PBKDF2-SHA256 hashing, login rate limiting, expiring HttpOnly sessions, concurrent approval locks, code-split frontend (`18.48 KB` entry chunk), held-out local evaluation framework (`PENDING_REAL_INVOICES`), and operational manuals ([DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md), [SECURITY_REPORT.md](SECURITY_REPORT.md), [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md), [ENTERPRISE_AUDIT.md](ENTERPRISE_AUDIT.md)).
 
 ## Project Structure
 ```text
@@ -54,3 +54,9 @@ PHARMA-OCR/
 cd frontend
 npm run dev
 ```
+
+## Local pilot
+
+Run `powershell -ExecutionPolicy Bypass -File .\start.ps1` from the repository root, then open http://localhost:5173. Adaptive is the default upload mode. Use Rapid for clean, upright invoices and Precision for difficult scans. Review every extracted invoice before approval.
+
+See [pilot verification](CODEX_PROGRESS.md), the [user manual](USER_MANUAL.md) and the [administrator guide](ADMIN_GUIDE.md).

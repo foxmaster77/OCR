@@ -1,4 +1,6 @@
+from contextlib import closing
 import hashlib
+from math import ceil
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -80,38 +82,40 @@ def render_document_pages(stored_path: Path, ext: str, invoice_id: int) -> list[
         except Exception as exc:
             raise IngestionError(f"Unable to open PDF document: {exc}") from exc
 
-        if len(pdf) == 0:
-            pdf.close()
-            raise IngestionError("PDF contains zero pages.")
-        if len(pdf) > settings.max_pdf_pages:
+        with closing(pdf):
             total = len(pdf)
-            pdf.close()
-            raise IngestionError(
-                f"PDF exceeds configured page limit ({total} > {settings.max_pdf_pages} pages)."
-            )
+            if total == 0:
+                raise IngestionError("PDF contains zero pages.")
+            if total > settings.max_pdf_pages:
+                raise IngestionError(
+                    f"PDF exceeds configured page limit ({total} > {settings.max_pdf_pages} pages)."
+                )
 
-        for idx in range(len(pdf)):
-            page = pdf[idx]
-            bitmap = page.render(scale=settings.pdf_render_scale)
-            pil_image = bitmap.to_pil()
-            page_path = output_dir / f"page_{idx + 1}.png"
-            pil_image.save(page_path, format="PNG")
-            rendered_paths.append(page_path)
-        pdf.close()
+            for idx in range(total):
+                with closing(pdf[idx]) as page:
+                    width, height = page.get_size()
+                    pixels = ceil(width * settings.pdf_render_scale) * ceil(height * settings.pdf_render_scale)
+                    if pixels > settings.max_image_pixels:
+                        raise IngestionError(f"PDF page {idx + 1} exceeds the rendered pixel limit.")
+                    with closing(page.render(scale=settings.pdf_render_scale)) as bitmap:
+                        with bitmap.to_pil() as pil_image:
+                            page_path = output_dir / f"page_{idx + 1}.png"
+                            pil_image.save(page_path, format="PNG")
+                            rendered_paths.append(page_path)
     else:
         try:
             with Image.open(stored_path) as img:
-                normalized = ImageOps.exif_transpose(img).convert("RGB")
-                if normalized.width * normalized.height > settings.max_image_pixels:
+                if img.width * img.height > settings.max_image_pixels:
                     raise IngestionError(
-                        f"Image resolution ({normalized.width}x{normalized.height}) exceeds configured pixel limit."
+                        f"Image resolution ({img.width}x{img.height}) exceeds configured pixel limit."
                     )
                 page_path = output_dir / "page_1.png"
-                normalized.save(page_path, format="PNG")
+                with ImageOps.exif_transpose(img).convert("RGB") as normalized:
+                    normalized.save(page_path, format="PNG")
                 rendered_paths.append(page_path)
         except IngestionError:
             raise
-        except (UnidentifiedImageError, OSError) as exc:
+        except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
             raise IngestionError(f"Corrupted or unreadable image file: {exc}") from exc
 
     return rendered_paths

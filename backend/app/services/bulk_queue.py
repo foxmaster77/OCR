@@ -10,6 +10,7 @@ from app.core import database
 from app.models.entities import BulkJob, BulkJobItem
 from app.services.ingestion import compute_sha256, save_uploaded_file, validate_upload
 from app.services.invoice_pipeline import process_stored_document_into_invoice
+from app.services.ocr_engine import normalize_ocr_mode
 
 
 class BulkQueueManager:
@@ -34,10 +35,12 @@ class BulkQueueManager:
         db: Session,
         files_payload: list[tuple[str, bytes, str | None]],
         actor: str = "department_staff",
+        ocr_mode: str = "adaptive",
     ) -> BulkJob:
         """Persist uploaded files safely and create a QUEUED bulk job processed sequentially."""
         job = BulkJob(
             status="QUEUED",
+            ocr_mode=normalize_ocr_mode(ocr_mode),
             total_files=len(files_payload),
             processed_files=0,
             failed_files=0,
@@ -225,6 +228,7 @@ class BulkQueueManager:
                         ext=item.extension,
                         mime_type=item.mime_type,
                         run_ocr=True,
+                        ocr_mode=job.ocr_mode,
                         actor=job.created_by,
                         audit_action="BULK_UPLOAD_INVOICE",
                     )

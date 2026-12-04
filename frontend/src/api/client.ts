@@ -9,6 +9,7 @@ import type {
   InvoiceDetail,
   InvoiceDraftPayload,
   InvoiceSummary,
+  OcrMode,
   ProductMasterRecord,
   ProductSuggestion,
   RealWorldEvalReport,
@@ -78,15 +79,21 @@ export const api = {
   listInvoices: (filters?: { status?: string; search?: string; date_from?: string; date_to?: string }) =>
     request<InvoiceSummary[]>(`/api/invoices${qs(filters || {})}`),
   getInvoice: (id: number) => request<InvoiceDetail>(`/api/invoices/${id}`),
-  uploadInvoice: async (file: File) => {
+  uploadInvoice: async (file: File, ocrMode: OcrMode = "adaptive") => {
     const form = new FormData();
     form.append("file", file);
-    return request<InvoiceDetail>("/api/invoices/upload", { method: "POST", body: form });
+    return request<InvoiceDetail>(`/api/invoices/upload${qs({ ocr_mode: ocrMode })}`, {
+      method: "POST",
+      body: form,
+    });
   },
-  bulkUploadInvoices: async (files: File[]) => {
+  bulkUploadInvoices: async (files: File[], ocrMode: OcrMode = "adaptive") => {
     const form = new FormData();
     files.forEach((f) => form.append("files", f));
-    return request<BulkJobRecord>("/api/invoices/bulk-upload", { method: "POST", body: form });
+    return request<BulkJobRecord>(`/api/invoices/bulk-upload${qs({ ocr_mode: ocrMode })}`, {
+      method: "POST",
+      body: form,
+    });
   },
   listBulkJobs: () => request<BulkJobRecord[]>("/api/bulk-jobs"),
   getBulkJob: (jobId: number) => request<BulkJobRecord>(`/api/bulk-jobs/${jobId}`),

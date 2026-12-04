@@ -6,6 +6,15 @@ import numpy as np
 
 
 @dataclass
+class ImageQualityReport:
+    sharpness_var: float
+    contrast_std: float
+    is_blurry: bool
+    is_low_contrast: bool
+    recommended_profile: str
+
+
+@dataclass
 class PreprocessResult:
     image: np.ndarray
     original_width: int
@@ -17,6 +26,30 @@ class PreprocessResult:
     skew_angle_deg: float
     inv_affine: np.ndarray | None
     profile: str
+    quality: ImageQualityReport | None = None
+    decode_ms: int = 0
+    preprocess_ms: int = 0
+
+
+def assess_image_quality(gray: np.ndarray) -> ImageQualityReport:
+    """Fast OpenCV quality assessment (Laplacian sharpness + RMS contrast) to guide Adaptive OCR routing."""
+    sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    contrast = float(gray.std())
+    is_blurry = sharpness < 120.0
+    is_low_contrast = contrast < 35.0
+    if is_low_contrast:
+        rec = "contrast"
+    elif is_blurry:
+        rec = "sharpen"
+    else:
+        rec = "standard"
+    return ImageQualityReport(
+        sharpness_var=round(sharpness, 2),
+        contrast_std=round(contrast, 2),
+        is_blurry=is_blurry,
+        is_low_contrast=is_low_contrast,
+        recommended_profile=rec,
+    )
 
 
 def estimate_skew_angle(gray: np.ndarray) -> float:
@@ -114,13 +147,17 @@ def preprocess_for_ocr(image_path: Path, profile: str = "standard", max_side: in
     Prepare an invoice image for OCR without destroying thin characters.
     Tracks exact scale and inverse-affine transforms so OCR boxes map 1:1 to source preview coordinates.
     """
+    import time
     from app.core.config import settings
 
     effective_max_side = max_side if max_side is not None else settings.max_preprocess_side
+    t_dec = time.perf_counter()
     img = cv2.imread(str(image_path))
     if img is None:
         raise ValueError(f"Could not read image at {image_path}")
+    decode_ms = int((time.perf_counter() - t_dec) * 1000)
 
+    t_prep = time.perf_counter()
     orig_h, orig_w = img.shape[:2]
     working = img.copy()
 
@@ -140,37 +177,45 @@ def preprocess_for_ocr(image_path: Path, profile: str = "standard", max_side: in
 
     resized_h, resized_w = working.shape[:2]
     gray = cv2.cvtColor(working, cv2.COLOR_BGR2GRAY)
-    skew = estimate_skew_angle(gray)
+    quality = assess_image_quality(gray)
+    resolved_profile = quality.recommended_profile if profile == "auto" else profile
+
+    skew = 0.0
     inv_affine: np.ndarray | None = None
+    if resolved_profile != "rapid":
+        skew = estimate_skew_angle(gray)
+        if abs(skew) >= 0.35:
+            center = (resized_w / 2.0, resized_h / 2.0)
+            rot_mat = cv2.getRotationMatrix2D(center, skew, 1.0)
+            inv_affine = cv2.invertAffineTransform(rot_mat)
+            working = cv2.warpAffine(
+                working,
+                rot_mat,
+                (resized_w, resized_h),
+                flags=cv2.INTER_CUBIC,
+                borderMode=cv2.BORDER_REPLICATE,
+            )
+            gray = cv2.cvtColor(working, cv2.COLOR_BGR2GRAY)
 
-    if abs(skew) >= 0.35:
-        center = (resized_w / 2.0, resized_h / 2.0)
-        rot_mat = cv2.getRotationMatrix2D(center, skew, 1.0)
-        inv_affine = cv2.invertAffineTransform(rot_mat)
-        working = cv2.warpAffine(
-            working,
-            rot_mat,
-            (resized_w, resized_h),
-            flags=cv2.INTER_CUBIC,
-            borderMode=cv2.BORDER_REPLICATE,
-        )
-        gray = cv2.cvtColor(working, cv2.COLOR_BGR2GRAY)
-
-    if profile == "contrast":
+    if resolved_profile == "contrast":
         denoised = cv2.fastNlMeansDenoising(gray, None, h=7, templateWindowSize=7, searchWindowSize=21)
         clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
         enhanced = clahe.apply(denoised)
         working = cv2.cvtColor(enhanced, cv2.COLOR_GRAY2BGR)
-    elif profile == "sharpen":
+    elif resolved_profile == "sharpen":
         clahe = cv2.createCLAHE(clipLimit=1.6, tileGridSize=(8, 8))
         l_img = clahe.apply(gray)
         blur = cv2.GaussianBlur(l_img, (0, 0), sigmaX=1.5)
         sharp = cv2.addWeighted(l_img, 1.45, blur, -0.45, 0)
         working = cv2.cvtColor(sharp, cv2.COLOR_GRAY2BGR)
+    elif resolved_profile == "rapid" or not (quality.is_blurry or quality.is_low_contrast):
+        # Clean high-contrast images keep crisp native edges without slow smoothing filters
+        pass
     else:
         working = cv2.bilateralFilter(working, d=5, sigmaColor=25, sigmaSpace=25)
 
     proc_h, proc_w = working.shape[:2]
+    preprocess_ms = int((time.perf_counter() - t_prep) * 1000)
     return PreprocessResult(
         image=working,
         original_width=orig_w,
@@ -181,5 +226,8 @@ def preprocess_for_ocr(image_path: Path, profile: str = "standard", max_side: in
         scale_y=orig_h / resized_h,
         skew_angle_deg=round(skew, 3),
         inv_affine=inv_affine,
-        profile=profile,
+        profile=resolved_profile,
+        quality=quality,
+        decode_ms=decode_ms,
+        preprocess_ms=preprocess_ms,
     )

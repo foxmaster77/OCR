@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  CheckCircle2,
   FileUp,
   Layers,
   Loader2,
@@ -12,7 +11,13 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import { StatusBadge } from "../components/StatusBadge";
-import type { BulkJobRecord } from "../types/api";
+import type { BulkJobRecord, OcrMode } from "../types/api";
+
+const modeDescriptions: Record<OcrMode, string> = {
+  rapid: "Use for clean, upright invoices.",
+  adaptive: "Adjusts processing to the document quality.",
+  precision: "Runs extra checks for difficult scans and dense tables.",
+};
 
 export function UploadPage() {
   const navigate = useNavigate();
@@ -20,20 +25,14 @@ export function UploadPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [processing, setProcessing] = useState(false);
-  const [stageIndex, setStageIndex] = useState(0);
+  const [ocrMode, setOcrMode] = useState<OcrMode>("adaptive");
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   // Bulk queue state
   const [bulkJobs, setBulkJobs] = useState<BulkJobRecord[]>([]);
   const [activeJob, setActiveJob] = useState<BulkJobRecord | null>(null);
   const [bulkUploading, setBulkUploading] = useState(false);
-
-  const stages = [
-    "Validating format, magic bytes & SHA-256 hash",
-    "Rendering page previews & running pdfplumber / PaddleOCR",
-    "Reconstructing pharmacy table rows & financial totals",
-    "Running Decimal validation & opening review workspace",
-  ];
 
   const loadBulkJobs = async () => {
     try {
@@ -70,19 +69,19 @@ export function UploadPage() {
     setSelectedFile(file);
     setError(null);
     setProcessing(true);
-    setStageIndex(0);
-
+    setElapsedSeconds(0);
+    const startedAt = performance.now();
     const timer = window.setInterval(() => {
-      setStageIndex((prev) => (prev < stages.length - 1 ? prev + 1 : prev));
-    }, 1500);
+      setElapsedSeconds(Math.floor((performance.now() - startedAt) / 1000));
+    }, 250);
 
     try {
-      const inv = await api.uploadInvoice(file);
-      window.clearInterval(timer);
+      const inv = await api.uploadInvoice(file, ocrMode);
       navigate(`/review/${inv.id}`);
     } catch (err) {
-      window.clearInterval(timer);
       setError(err instanceof Error ? err.message : "Failed to process invoice");
+    } finally {
+      window.clearInterval(timer);
       setProcessing(false);
     }
   };
@@ -92,7 +91,7 @@ export function UploadPage() {
     setError(null);
     setBulkUploading(true);
     try {
-      const job = await api.bulkUploadInvoices(Array.from(files));
+      const job = await api.bulkUploadInvoices(Array.from(files), ocrMode);
       setActiveJob(job);
       setBulkJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)]);
     } catch (err) {
@@ -140,6 +139,7 @@ export function UploadPage() {
         <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
           <button
             type="button"
+            disabled={processing || bulkUploading}
             onClick={() => setMode("single")}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               mode === "single"
@@ -151,6 +151,7 @@ export function UploadPage() {
           </button>
           <button
             type="button"
+            disabled={processing || bulkUploading}
             onClick={() => setMode("bulk")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               mode === "bulk"
@@ -162,6 +163,25 @@ export function UploadPage() {
             Bulk queue
           </button>
         </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+        <label htmlFor="ocr-mode" className="mr-3 text-sm font-semibold">OCR mode</label>
+        <select
+          id="ocr-mode"
+          value={ocrMode}
+          onChange={(event) => setOcrMode(event.target.value as OcrMode)}
+          disabled={processing || bulkUploading}
+          aria-describedby="ocr-mode-description"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+        >
+          <option value="rapid">Rapid</option>
+          <option value="adaptive">Adaptive</option>
+          <option value="precision">Precision</option>
+        </select>
+        <p id="ocr-mode-description" className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          {modeDescriptions[ocrMode]} Every invoice requires review.
+        </p>
       </div>
 
       {error && (
@@ -191,31 +211,11 @@ export function UploadPage() {
           }`}
         >
           {processing ? (
-            <div className="mx-auto max-w-md space-y-4 text-left">
-              <div className="flex items-center gap-3 text-navy-900 dark:text-white">
-                <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
-                <div>
-                  <div className="font-semibold">Processing {selectedFile?.name}</div>
-                  <div className="text-xs text-slate-500">
-                    Native PDFs complete in milliseconds; scanned images take ~25–45s on CPU.
-                  </div>
-                </div>
-              </div>
-              <div className="space-y-2 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/70">
-                {stages.map((label, idx) => (
-                  <div key={label} className="flex items-center gap-2.5 text-xs">
-                    {idx < stageIndex ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    ) : idx === stageIndex ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-navy-700 dark:text-emerald-400" />
-                    ) : (
-                      <span className="h-4 w-4 rounded-full border border-slate-300 dark:border-slate-600" />
-                    )}
-                    <span className={idx <= stageIndex ? "font-medium text-slate-800 dark:text-slate-100" : "text-slate-400"}>
-                      {label}
-                    </span>
-                  </div>
-                ))}
+            <div className="mx-auto flex max-w-md items-center gap-3 text-left" role="status">
+              <Loader2 className="h-6 w-6 shrink-0 animate-spin text-emerald-600 motion-reduce:animate-none" />
+              <div className="min-w-0">
+                <div className="break-words font-semibold">Processing {selectedFile?.name}</div>
+                <div className="text-xs text-slate-500">Elapsed time <span>{elapsedSeconds}s</span></div>
               </div>
             </div>
           ) : (

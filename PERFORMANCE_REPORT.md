@@ -38,3 +38,7 @@ Implemented route-based `React.lazy` code splitting in `frontend/src/App.tsx` an
 | `react-vendor` Chunk | Bundled in monolith | `180.07 KB` (`59.36 KB` gzip) | Long-term cacheable |
 | `motion-vendor` Chunk | Bundled in monolith | `112.12 KB` (`36.98 KB` gzip) | Long-term cacheable |
 | `charts-vendor` Chunk (`recharts`) | Bundled in monolith | `395.38 KB` (`108.65 KB` gzip) | Loaded only on Dashboard |
+
+## Pilot verification update
+
+See [CODEX_PROGRESS.md](CODEX_PROGRESS.md) for measurements from the current workspace. The OCR mode targets remain evaluation goals.

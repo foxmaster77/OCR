@@ -13,6 +13,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core import config, database
 from app.main import app
+from app.models.entities import BulkJob
 from app.services.auth_service import login_rate_limiter
 
 
@@ -167,3 +168,45 @@ def test_corrupted_and_unsupported_uploads_rejected(tmp_path: Path, monkeypatch)
         )
         assert ok_png.status_code == 200
         assert ok_png.json()["page_count"] == 1
+
+
+def test_existing_bulk_jobs_default_to_adaptive_after_upgrade(tmp_path: Path, monkeypatch):
+    _reset_test_env(tmp_path, monkeypatch)
+    with database.engine.begin() as conn:
+        conn.exec_driver_sql("ALTER TABLE bulk_jobs DROP COLUMN ocr_mode")
+        conn.exec_driver_sql(
+            "INSERT INTO bulk_jobs (id, status, total_files, processed_files, failed_files, "
+            "cancel_requested, created_by, created_at) "
+            "VALUES (1, 'QUEUED', 1, 0, 0, 0, 'operator', CURRENT_TIMESTAMP)"
+        )
+    database.init_db()
+    database.init_db()
+
+    with database.SessionLocal() as db:
+        assert db.get(BulkJob, 1).ocr_mode == "adaptive"
+        db.add(BulkJob(id=2, ocr_mode="precision"))
+        db.commit()
+
+    with database.SessionLocal() as db:
+        assert db.get(BulkJob, 2).ocr_mode == "precision"
+
+
+def test_document_pixel_limits(tmp_path: Path, monkeypatch):
+    _reset_test_env(tmp_path, monkeypatch)
+    monkeypatch.setattr(config.settings, "max_image_pixels", 10_000)
+    with TestClient(app) as client:
+        assert client.post("/api/auth/setup", json={
+            "username": "limit_admin", "full_name": "Admin", "password": "Password123",
+        }).status_code == 200
+        image = BytesIO()
+        Image.new("RGB", (101, 100), "white").save(image, format="PNG")
+        for filename, payload, mime in (
+            ("invoice.pdf", _make_sample_pdf(), "application/pdf"),
+            ("invoice.png", image.getvalue(), "image/png"),
+        ):
+            response = client.post(
+                "/api/invoices/upload?run_ocr=false",
+                files={"file": (filename, payload, mime)},
+            )
+            assert response.status_code == 400
+            assert "pixel limit" in response.json()["detail"]

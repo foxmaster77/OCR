@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import threading
 import time
-from typing import Any
+from typing import Any, Literal
 
 from PIL import Image
 
@@ -21,6 +21,8 @@ from app.services.table_reconstructor import (
     reconstruct_tables_from_blocks,
 )
 
+OcrMode = Literal["rapid", "adaptive", "precision"]
+
 
 def _configure_paddle_env() -> None:
     """Configure CPU-safe PaddlePaddle / HuggingFace runtime flags before import."""
@@ -28,6 +30,13 @@ def _configure_paddle_env() -> None:
     os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
     os.environ.setdefault("FLAGS_use_mkldnn", "0")
     os.environ.setdefault("PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT", "0")
+
+
+def normalize_ocr_mode(mode: str | None) -> OcrMode:
+    m = (mode or settings.default_ocr_mode or "adaptive").strip().lower()
+    if m in ("rapid", "adaptive", "precision"):
+        return m  # type: ignore[return-value]
+    return "adaptive"
 
 
 @dataclass
@@ -49,8 +58,10 @@ class PageOcrResult:
     mean_confidence: float | None = None
     processing_method: str = "unprocessed"
     preprocessing_profile: str = "none"
+    ocr_mode: str = "adaptive"
     skew_angle_deg: float = 0.0
     orientation_corrected_deg: int = 0
+    stage_timings_ms: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -59,11 +70,13 @@ class DocumentOcrOutput:
     pages: list[PageOcrResult]
     processing_method: str
     duration_ms: int
+    ocr_mode: str = "adaptive"
+    stage_timings_ms: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
 
 class OcrEngineManager:
-    """Lazy-loading, thread-safe cached PaddleOCR & PP-StructureV3 engine."""
+    """Lazy-loading, thread-safe cached PaddleOCR & PP-StructureV3 engine with CPU inference tuning."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -86,9 +99,13 @@ class OcrEngineManager:
                 _configure_paddle_env()
                 from paddleocr import PaddleOCR
 
+                cpu_threads = max(4, min(settings.ocr_cpu_threads, os.cpu_count() or settings.ocr_cpu_threads))
                 self._ocr_model = PaddleOCR(
                     lang="en",
                     enable_mkldnn=False,
+                    cpu_threads=cpu_threads,
+                    text_recognition_batch_size=settings.ocr_recognition_batch_size,
+                    textline_orientation_batch_size=1,
                     use_doc_orientation_classify=True,
                     use_doc_unwarping=False,
                     use_textline_orientation=True,
@@ -125,23 +142,35 @@ class OcrEngineManager:
         original_path: Path,
         extension: str,
         page_image_paths: list[Path],
+        mode: str = "adaptive",
     ) -> DocumentOcrOutput:
         """
-        Run hybrid extraction across all pages:
-        1. Native selectable PDF pages -> pdfplumber (exact text, coords, tables).
-        2. Scanned PDF pages or raster images -> OpenCV preprocessing + PaddleOCR (+ PP-StructureV3 tables).
+        Run hybrid extraction across all pages with controlled speed-vs-accuracy modes:
+        - rapid: single-pass fast CPU inference (skip redundant classifiers/retries)
+        - adaptive: OpenCV quality routing + upright early exit + 1-pass enhancement on degraded scans
+        - precision: full resolution, full classifiers, thorough retries (+ automatic selective recovery)
         """
+        eff_mode = normalize_ocr_mode(mode)
         started = time.perf_counter()
         warnings: list[str] = []
         pages_out: list[PageOcrResult] = []
         methods_used: set[str] = set()
+        agg_timings: dict[str, int] = {
+            "pdf_extract_ms": 0,
+            "decode_ms": 0,
+            "preprocess_ms": 0,
+            "ocr_infer_ms": 0,
+            "table_reconstruct_ms": 0,
+        }
 
         pdf_pages = []
         if extension == ".pdf":
+            t_pdf = time.perf_counter()
             try:
                 pdf_pages = extract_pdf_pages(original_path)
             except Exception as exc:
                 warnings.append(f"pdfplumber extraction warning: {exc}")
+            agg_timings["pdf_extract_ms"] = int((time.perf_counter() - t_pdf) * 1000)
 
         for idx, img_path in enumerate(page_image_paths, start=1):
             elapsed = time.perf_counter() - started
@@ -157,6 +186,7 @@ class OcrEngineManager:
                         height=h,
                         raw_text="",
                         processing_method="timeout",
+                        ocr_mode=eff_mode,
                         warnings=[msg],
                     )
                 )
@@ -181,8 +211,12 @@ class OcrEngineManager:
                     )
                     for w in pdf_page.words
                 ]
+                t_tbl = time.perf_counter()
                 reading_text = reconstruct_reading_order_text(blocks) or pdf_page.raw_text
                 tables = pdf_page.tables or reconstruct_tables_from_blocks(blocks)
+                tbl_ms = int((time.perf_counter() - t_tbl) * 1000)
+                agg_timings["table_reconstruct_ms"] += tbl_ms
+
                 methods_used.add("pdfplumber_native")
                 pages_out.append(
                     PageOcrResult(
@@ -195,15 +229,19 @@ class OcrEngineManager:
                         mean_confidence=1.0,
                         processing_method="pdfplumber_native",
                         preprocessing_profile="native_pdf",
+                        ocr_mode=eff_mode,
+                        stage_timings_ms={"table_reconstruct_ms": tbl_ms},
                     )
                 )
                 continue
 
             # Raster image or scanned PDF page
             try:
-                page_res = self._process_raster_page(idx, img_path, started)
+                page_res = self._process_raster_page(idx, img_path, started, eff_mode)
                 methods_used.add(page_res.processing_method)
                 warnings.extend(page_res.warnings)
+                for k in ("decode_ms", "preprocess_ms", "ocr_infer_ms", "table_reconstruct_ms"):
+                    agg_timings[k] += page_res.stage_timings_ms.get(k, 0)
                 pages_out.append(page_res)
             except Exception as exc:
                 err_msg = f"OCR failed on page {idx}: {exc}"
@@ -217,6 +255,7 @@ class OcrEngineManager:
                         height=img_h,
                         raw_text="",
                         processing_method="ocr_error",
+                        ocr_mode=eff_mode,
                         warnings=[err_msg],
                     )
                 )
@@ -227,45 +266,95 @@ class OcrEngineManager:
             pages=pages_out,
             processing_method=method_label,
             duration_ms=duration_ms,
+            ocr_mode=eff_mode,
+            stage_timings_ms=agg_timings,
             warnings=warnings,
         )
 
-    def _process_raster_page(self, page_num: int, img_path: Path, doc_started: float) -> PageOcrResult:
+    def _process_raster_page(
+        self, page_num: int, img_path: Path, doc_started: float, mode: OcrMode
+    ) -> PageOcrResult:
         page_warnings: list[str] = []
-        prep = preprocess_for_ocr(img_path, profile="standard")
-        blocks, mean_conf, doc_angle, raw_warnings = self._run_paddle_on_prep(prep)
+        timings: dict[str, int] = {"decode_ms": 0, "preprocess_ms": 0, "ocr_infer_ms": 0, "table_reconstruct_ms": 0}
+
+        if mode == "rapid":
+            max_side = 1500
+            initial_profile = "rapid"
+            use_doc_ori = False
+            use_textline_ori = False
+            det_limit = 960
+        elif mode == "adaptive":
+            max_side = 1600
+            initial_profile = "auto"
+            use_doc_ori = True
+            use_textline_ori = False
+            det_limit = None
+        else:  # precision
+            max_side = settings.max_preprocess_side
+            initial_profile = "auto"
+            use_doc_ori = True
+            use_textline_ori = True
+            det_limit = None
+
+        prep = preprocess_for_ocr(img_path, profile=initial_profile, max_side=max_side)
+        timings["decode_ms"] += prep.decode_ms
+        timings["preprocess_ms"] += prep.preprocess_ms
+
+        t_inf = time.perf_counter()
+        blocks, mean_conf, doc_angle, raw_warnings = self._run_paddle_on_prep(
+            prep,
+            use_doc_ori=use_doc_ori,
+            use_textline_ori=use_textline_ori,
+            det_limit_side_len=det_limit,
+        )
+        timings["ocr_infer_ms"] += int((time.perf_counter() - t_inf) * 1000)
         page_warnings.extend(raw_warnings)
 
         corrected_deg = 0
-        # 1. If Paddle doc orientation classifier rotated the image internally, sync preview PNG to upright
+        # 1. If Paddle doc orientation classifier detected rotation, sync preview PNG to upright
         if doc_angle in (90, 180, 270):
-            # Paddle angle is clockwise rotation needed to make image upright or detected angle
-            # Use Paddle's output dimensions vs original to confirm rotation direction
             rot_deg = (360 - doc_angle) % 360
             rotate_image_file_90(img_path, rot_deg)
             corrected_deg = rot_deg
-            prep = preprocess_for_ocr(img_path, profile="standard")
-            blocks, mean_conf, _, _ = self._run_paddle_on_prep(prep)
+            prep = preprocess_for_ocr(img_path, profile=initial_profile, max_side=max_side)
+            timings["decode_ms"] += prep.decode_ms
+            timings["preprocess_ms"] += prep.preprocess_ms
+            t_inf2 = time.perf_counter()
+            blocks, mean_conf, _, _ = self._run_paddle_on_prep(
+                prep,
+                use_doc_ori=False,  # Already rotated upright
+                use_textline_ori=use_textline_ori,
+                det_limit_side_len=det_limit,
+            )
+            timings["ocr_infer_ms"] += int((time.perf_counter() - t_inf2) * 1000)
             page_warnings.append(f"Orientation corrected ({doc_angle}° detected -> rotated preview upright).")
 
-        # 2. Check if boxes are still mostly vertical (sparse 90/270 rotated images where doc classifier abstained)
+        # 2. If boxes still look vertical (sparse 90/270 rotated scans), recover with early exit in adaptive/rapid
         if blocks and self._boxes_look_vertical(blocks):
+            import cv2
+
             best_deg = 0
             best_blocks = blocks
             best_conf = mean_conf or 0.0
             best_prep = prep
             for candidate_deg in (90, 270):
-                # Test rotation in memory via cv2 before committing to disk
-                import cv2
-
                 raw_img = cv2.imread(str(img_path))
                 code = cv2.ROTATE_90_CLOCKWISE if candidate_deg == 90 else cv2.ROTATE_90_COUNTERCLOCKWISE
                 cand_img = cv2.rotate(raw_img, code)
                 temp_path = img_path.with_suffix(".rot_tmp.png")
                 cv2.imwrite(str(temp_path), cand_img)
                 try:
-                    cand_prep = preprocess_for_ocr(temp_path, profile="standard")
-                    cand_blocks, cand_conf, _, _ = self._run_paddle_on_prep(cand_prep)
+                    cand_prep = preprocess_for_ocr(temp_path, profile=initial_profile, max_side=max_side)
+                    timings["decode_ms"] += cand_prep.decode_ms
+                    timings["preprocess_ms"] += cand_prep.preprocess_ms
+                    t_rot = time.perf_counter()
+                    cand_blocks, cand_conf, _, _ = self._run_paddle_on_prep(
+                        cand_prep,
+                        use_doc_ori=False,
+                        use_textline_ori=use_textline_ori,
+                        det_limit_side_len=det_limit,
+                    )
+                    timings["ocr_infer_ms"] += int((time.perf_counter() - t_rot) * 1000)
                     if cand_blocks and not self._boxes_look_vertical(cand_blocks):
                         score = (cand_conf or 0.0) + 0.05 * min(len(cand_blocks), 20)
                         best_score = best_conf + (0.0 if best_blocks is blocks else 0.05 * min(len(best_blocks), 20))
@@ -274,6 +363,9 @@ class OcrEngineManager:
                             best_blocks = cand_blocks
                             best_conf = cand_conf or 0.0
                             best_prep = cand_prep
+                        # Early exit when 90 deg already yielded crisp upright recognition
+                        if mode != "precision" and (cand_conf or 0.0) >= 0.85 and len(cand_blocks) >= 6:
+                            break
                 finally:
                     temp_path.unlink(missing_ok=True)
 
@@ -286,33 +378,50 @@ class OcrEngineManager:
                 page_warnings.append(f"Vertical text layout detected; rotated page {best_deg}° clockwise to upright.")
 
         best_profile = prep.profile
-        # 3. Retry with alternative preprocessing profiles if confidence is low or too few blocks detected
-        if (mean_conf is not None and mean_conf < 0.78) or len(blocks) < 4:
-            for alt_profile in ("contrast", "sharpen"):
-                if (time.perf_counter() - doc_started) > (settings.ocr_timeout_seconds * 0.75):
-                    break
-                alt_prep = preprocess_for_ocr(img_path, profile=alt_profile)
-                alt_blocks, alt_conf, _, _ = self._run_paddle_on_prep(alt_prep)
-                if alt_blocks and (
-                    (alt_conf or 0.0) > (mean_conf or 0.0) + 0.02
-                    or (len(alt_blocks) > len(blocks) and (alt_conf or 0.0) >= (mean_conf or 0.0) - 0.03)
-                ):
-                    blocks = alt_blocks
-                    mean_conf = alt_conf
-                    prep = alt_prep
-                    best_profile = alt_profile
-                    page_warnings.append(f"Retried with '{alt_profile}' preprocessing profile for higher confidence.")
+        # 3. Mode-governed low-confidence enhancement retry (skipped in rapid mode)
+        if mode != "rapid":
+            retry_thresh = 0.72 if mode == "adaptive" else 0.80
+            if (mean_conf is not None and mean_conf < retry_thresh) or len(blocks) < 4:
+                alt_profiles = [p for p in ("contrast", "sharpen") if p != best_profile]
+                if mode == "adaptive":
+                    alt_profiles = alt_profiles[:1]
+                for alt_profile in alt_profiles:
+                    if (time.perf_counter() - doc_started) > (settings.ocr_timeout_seconds * 0.75):
+                        break
+                    alt_prep = preprocess_for_ocr(img_path, profile=alt_profile, max_side=max_side)
+                    timings["decode_ms"] += alt_prep.decode_ms
+                    timings["preprocess_ms"] += alt_prep.preprocess_ms
+                    t_alt = time.perf_counter()
+                    alt_blocks, alt_conf, _, _ = self._run_paddle_on_prep(
+                        alt_prep,
+                        use_doc_ori=False,
+                        use_textline_ori=use_textline_ori,
+                        det_limit_side_len=det_limit,
+                    )
+                    timings["ocr_infer_ms"] += int((time.perf_counter() - t_alt) * 1000)
+                    if alt_blocks and (
+                        (alt_conf or 0.0) > (mean_conf or 0.0) + 0.02
+                        or (len(alt_blocks) > len(blocks) and (alt_conf or 0.0) >= (mean_conf or 0.0) - 0.03)
+                    ):
+                        blocks = alt_blocks
+                        mean_conf = alt_conf
+                        prep = alt_prep
+                        best_profile = alt_profile
+                        page_warnings.append(f"Retried with '{alt_profile}' preprocessing profile for higher confidence.")
 
+        t_tbl = time.perf_counter()
         reading_text = reconstruct_reading_order_text(blocks)
         tables = reconstruct_tables_from_blocks(blocks)
-        method_used = "paddleocr"
+        method_used = f"paddleocr_{mode}"
 
-        # 4. Try PP-StructureV3 for wired/wireless table recognition when enabled and within time budget
+        # 4. Try PP-StructureV3 when explicitly enabled and within time budget
         if settings.enable_ppstructure and (time.perf_counter() - doc_started) < (settings.ocr_timeout_seconds * 0.7):
             struct_tables = self._run_ppstructure_tables(img_path)
             if struct_tables:
                 tables = struct_tables
-                method_used = "paddleocr+ppstructurev3"
+                method_used = f"paddleocr_{mode}+ppstructurev3"
+
+        timings["table_reconstruct_ms"] += int((time.perf_counter() - t_tbl) * 1000)
 
         with Image.open(img_path) as im:
             final_w, final_h = im.size
@@ -330,8 +439,10 @@ class OcrEngineManager:
             mean_confidence=mean_conf,
             processing_method=method_used,
             preprocessing_profile=best_profile,
+            ocr_mode=mode,
             skew_angle_deg=prep.skew_angle_deg,
             orientation_corrected_deg=corrected_deg,
+            stage_timings_ms=timings,
             warnings=page_warnings,
         )
 
@@ -347,11 +458,26 @@ class OcrEngineManager:
         return vertical >= max(2, int(len(blocks) * 0.6))
 
     def _run_paddle_on_prep(
-        self, prep: PreprocessResult
+        self,
+        prep: PreprocessResult,
+        use_doc_ori: bool = True,
+        use_textline_ori: bool = True,
+        det_limit_side_len: int | None = None,
     ) -> tuple[list[OcrBlock], float | None, int, list[str]]:
         ocr = self.get_ocr()
+        kwargs: dict[str, Any] = {
+            "use_doc_orientation_classify": use_doc_ori,
+            "use_textline_orientation": use_textline_ori,
+        }
+        if det_limit_side_len is not None:
+            kwargs["text_det_limit_side_len"] = det_limit_side_len
+            kwargs["text_det_limit_type"] = "max"
+
         with self._infer_lock:
-            results = list(ocr.predict(prep.image) or [])
+            try:
+                results = list(ocr.predict(prep.image, **kwargs) or [])
+            except TypeError:
+                results = list(ocr.predict(prep.image) or [])
         blocks: list[OcrBlock] = []
         confidences: list[float] = []
         warnings: list[str] = []
@@ -411,7 +537,9 @@ class OcrEngineManager:
         ocr = self.get_ocr()
         with self._infer_lock:
             try:
-                results = list(ocr.predict(image_bgr, use_doc_orientation_classify=False) or [])
+                results = list(
+                    ocr.predict(image_bgr, use_doc_orientation_classify=False, use_textline_orientation=False) or []
+                )
             except TypeError:
                 results = list(ocr.predict(image_bgr) or [])
         out: list[tuple[str, float]] = []
@@ -438,7 +566,8 @@ class OcrEngineManager:
             img = cv2.imread(str(img_path))
             if img is None:
                 return []
-            results = list(structure.predict(img) or [])
+            with self._infer_lock:
+                results = list(structure.predict(img) or [])
             tables: list[list[list[str | None]]] = []
             for res in results:
                 table_list = res.get("table_res_list") if isinstance(res, dict) else getattr(res, "table_res_list", None)

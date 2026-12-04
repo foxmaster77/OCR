@@ -405,6 +405,7 @@ async def upload_invoice(
     file: UploadFile = File(...),
     run_ocr: bool = Query(default=True),
     recover_uncertain: bool = Query(default=False),
+    ocr_mode: str = Query(default="adaptive", pattern="^(rapid|adaptive|precision)$"),
     current_user: User = Depends(require_operator_or_admin),
     db: Session = Depends(get_db),
 ) -> InvoiceDetail:
@@ -428,6 +429,7 @@ async def upload_invoice(
             mime_type=mime_type,
             run_ocr=run_ocr,
             recover_uncertain=recover_uncertain,
+            ocr_mode=ocr_mode,
             actor=current_user.username,
             audit_action="UPLOAD_INVOICE",
         )
@@ -440,6 +442,7 @@ async def upload_invoice(
 @router.post("/invoices/bulk-upload", response_model=BulkJobRead)
 async def bulk_upload_invoices(
     files: list[UploadFile] = File(...),
+    ocr_mode: str = Query(default="adaptive", pattern="^(rapid|adaptive|precision)$"),
     current_user: User = Depends(require_operator_or_admin),
     db: Session = Depends(get_db),
 ) -> BulkJobRead:
@@ -450,7 +453,7 @@ async def bulk_upload_invoices(
         content = await f.read()
         payload.append((f.filename or "invoice", content, f.content_type))
 
-    job = bulk_queue_manager.enqueue_files(db, payload, actor=current_user.username)
+    job = bulk_queue_manager.enqueue_files(db, payload, actor=current_user.username, ocr_mode=ocr_mode)
     return BulkJobRead.model_validate(job)
 
 
@@ -1065,4 +1068,8 @@ def get_benchmark_results(_user: User = Depends(get_current_user)):
     bench_path = Path(__file__).resolve().parents[2] / "tests" / "artifacts" / "parser_benchmark.json"
     if not bench_path.exists():
         return {"status": "not_run", "message": "Run backend/tests/benchmark_parser.py to generate measured metrics."}
-    return json.loads(bench_path.read_text(encoding="utf-8"))
+    report = json.loads(bench_path.read_text(encoding="utf-8"))
+    pilot_path = bench_path.with_name("pilot_benchmark.json")
+    if pilot_path.is_file():
+        report["pilot_performance"] = json.loads(pilot_path.read_text(encoding="utf-8"))
+    return report

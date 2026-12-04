@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../..");
-const SCREENSHOT_DIR = path.join(REPO_ROOT, "artifacts", "browser-qa");
+const SCREENSHOT_DIR = path.join(REPO_ROOT, "frontend", "test-results", "browser-qa");
 const RUNTIME_FILE = path.join(__dirname, ".runtime.json");
 
 function getFixturesDir() {
@@ -91,7 +91,13 @@ test.describe("PHARMA OCR Complete Browser E2E Verification", () => {
     await expect(page.getByText(/Unable to open PDF document|corrupt/i)).toBeVisible();
 
     // Upload valid native PDF via file input -> redirects to /review/:id
+    await expect(page.getByLabel("OCR mode")).toHaveValue("adaptive");
+    await page.getByLabel("OCR mode").selectOption("rapid");
+    const rapidUpload = page.waitForResponse((response) =>
+      response.url().includes("/api/invoices/upload?ocr_mode=rapid"),
+    );
     await page.locator('input[type="file"]').setInputFiles(nativePdf);
+    expect((await rapidUpload).ok()).toBeTruthy();
     await expect(page).toHaveURL(/\/review\/\d+/, { timeout: 30_000 });
     const firstReviewUrl = page.url();
 
@@ -246,6 +252,7 @@ test.describe("PHARMA OCR Complete Browser E2E Verification", () => {
     await page.getByRole("link", { name: "Research Lab" }).click();
     await expect(page).toHaveURL(/\/research-lab$/);
     await expect(page.getByRole("heading", { name: "Intelligence Benchmark" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Synthetic OCR mode comparison" })).toBeVisible();
     await expect(page.getByText("L10_low_quality_skewed_ocr")).toBeVisible();
     await shot(page, "desktop-1440x900", "08_research_lab");
 
@@ -312,7 +319,12 @@ test.describe("PHARMA OCR Complete Browser E2E Verification", () => {
     // Scan invoice -> Bulk queue mode
     await page.getByRole("link", { name: "Scan invoice" }).click();
     await page.getByRole("button", { name: "Bulk queue" }).click();
+    await page.getByLabel("OCR mode").selectOption("precision");
+    const precisionUpload = page.waitForResponse((response) =>
+      response.url().includes("/api/invoices/bulk-upload?ocr_mode=precision"),
+    );
     await page.locator('input[type="file"]').setInputFiles([nativePdf, missingBatchPdf]);
+    expect((await precisionUpload).ok()).toBeTruthy();
     await expect(page.getByText(/Batch Job #1/)).toBeVisible();
     await expect(page.getByText("Processed 2 / 2 · Failed 0")).toBeVisible({ timeout: 30_000 });
     await shot(page, "desktop-1440x900", "02b_bulk_queue_completed");

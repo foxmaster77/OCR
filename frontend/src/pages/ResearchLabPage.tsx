@@ -76,6 +76,41 @@ export function ResearchLabPage() {
         </div>
       )}
 
+      {report?.pilot_performance && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <h2 className="text-base font-semibold text-navy-900 dark:text-white">Synthetic OCR mode comparison</h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            {report.pilot_performance.hardware}. {report.pilot_performance.workload_note}
+          </p>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full whitespace-nowrap text-left text-sm">
+              <thead className="text-xs text-slate-600 dark:text-slate-400">
+                <tr>
+                  <th scope="col" className="pb-2 pr-4">Document</th>
+                  <th scope="col" className="pb-2 pr-4">Mode</th>
+                  <th scope="col" className="pb-2 pr-4 text-right">Trials</th>
+                  <th scope="col" className="pb-2 pr-4 text-right">Median upload</th>
+                  <th scope="col" className="pb-2 pr-4 text-right">Exact fields</th>
+                  <th scope="col" className="pb-2 text-right">Complete rows</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {report.pilot_performance.rows.map((row) => (
+                  <tr key={row.document + row.mode}>
+                    <td className="py-2 pr-4">{row.document}</td>
+                    <td className="py-2 pr-4">{row.mode}</td>
+                    <td className="py-2 pr-4 text-right tabular-nums">{row.samples}</td>
+                    <td className="py-2 pr-4 text-right tabular-nums">{row.median_ms.toLocaleString()} ms</td>
+                    <td className="py-2 pr-4 text-right tabular-nums">{row.fields_matched}/{row.fields_checked}</td>
+                    <td className="py-2 text-right tabular-nums">{row.rows_matched}/{row.samples}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {loading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400 dark:border-slate-800 dark:bg-slate-900">
           Loading measured benchmark results...
