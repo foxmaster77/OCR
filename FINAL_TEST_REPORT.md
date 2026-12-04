@@ -68,3 +68,7 @@ Executed in headless Google Chrome via `@playwright/test` against an isolated te
 - **Dashboard:** `http://localhost:5173`
 - **API Docs:** `http://127.0.0.1:8000/docs`
 - **Health Check:** `http://127.0.0.1:8000/api/health`
+
+## Pilot verification update
+
+See [CODEX_PROGRESS.md](CODEX_PROGRESS.md) for the current run. The results above describe earlier milestones.

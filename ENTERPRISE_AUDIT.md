@@ -54,3 +54,7 @@
 2. **CPU OCR Processing Speed:** Single-page raster `PaddleOCR` (`PP-OCRv6_medium`, `enable_mkldnn=False`) takes ~`34–88s` on CPU depending on image resolution and system load; native PDFs process in ~`167–245 ms`.
 3. **Single-Process Deployment Target:** The login rate limiter and SQLite WAL lock assume a single local Uvicorn worker process (`--workers 1`), which aligns with single-workstation / departmental local server deployment behind a reverse proxy.
 4. **TLS Termination / Network Isolation:** PHARMA OCR enforces application RBAC, HttpOnly cookies, and rate limiting over HTTP for `localhost`; place behind a hospital reverse proxy (Nginx/IIS/Caddy with TLS) before exposing over a hospital LAN.
+
+## Pilot status
+
+Treat this build as a local pilot pending authorized real-invoice evaluation and completion of the release checks in [CODEX_PROGRESS.md](CODEX_PROGRESS.md).

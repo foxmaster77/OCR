@@ -1,6 +1,6 @@
 {
   "hardware": "AMD Ryzen 7 5800H, 16 logical CPUs",
-  "workload_note": "One synthetic layout per document type. Background CPU load varied across runs.",
+  "workload_note": "One synthetic layout per type. Stable and Rapid raster/scanned runs were sequential. Adaptive and Precision raster trials ran under varying background load.",
   "rows": [
     {
       "document": "Native PDF",
@@ -42,7 +42,7 @@
       "document": "Raster invoice",
       "mode": "Stable 28f0b28",
       "samples": 2,
-      "median_ms": 22103.5,
+      "median_ms": 20343.5,
       "fields_matched": 12,
       "fields_checked": 12,
       "rows_matched": 2
@@ -60,7 +60,7 @@
       "document": "Raster invoice",
       "mode": "Rapid",
       "samples": 2,
-      "median_ms": 37457,
+      "median_ms": 10416.5,
       "fields_matched": 12,
       "fields_checked": 12,
       "rows_matched": 2
@@ -73,6 +73,24 @@
       "fields_matched": 12,
       "fields_checked": 12,
       "rows_matched": 2
+    },
+    {
+      "document": "Scanned PDF",
+      "mode": "Stable 28f0b28",
+      "samples": 1,
+      "median_ms": 36128,
+      "fields_matched": 6,
+      "fields_checked": 6,
+      "rows_matched": 1
+    },
+    {
+      "document": "Scanned PDF",
+      "mode": "Rapid",
+      "samples": 1,
+      "median_ms": 9862,
+      "fields_matched": 6,
+      "fields_checked": 6,
+      "rows_matched": 1
     }
   ]
 }

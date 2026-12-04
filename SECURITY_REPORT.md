@@ -39,3 +39,7 @@
 
 - `.gitignore` excludes `*.db`, `*.sqlite*`, `backend/data/uploads/`, `backend/data/processed/`, `backend/data/backups/`, `backend/data/real_eval/`, `.venv/`, and `frontend/node_modules/`.
 - Automated scan confirmed zero hardcoded credentials, API keys, or confidential department invoices exist in Git history or tracked files.
+
+## Pilot resource controls
+
+Raster dimensions are checked before image decode and PDF page dimensions before rendering. Both use the configured pixel limit. The existing PDF page-count limit and explicit review requirement still apply. See [pilot verification](CODEX_PROGRESS.md) for current QA status.

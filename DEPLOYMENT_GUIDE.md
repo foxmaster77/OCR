@@ -94,3 +94,7 @@ Run from the repository root:
 - [x] Online SQLite WAL backup & integrity-checked restore verified end-to-end
 - [ ] **Department Acceptance Sign-Off (Pending Real Invoices):** Evaluate 10–50 authorized anonymized pharmacy invoices under `backend/data/real_eval/` before department go-live
 - [ ] **LAN Reverse Proxy (If Multi-Terminal):** Configure hospital TLS termination in front of port `5173`/`8000`
+
+## Existing database upgrade
+
+Back up SQLite through Security Administration before deploying. On startup, the application adds the bulk OCR mode column if needed. Existing jobs default to Adaptive. Review the [administrator guide](ADMIN_GUIDE.md) for the local pilot workflow.

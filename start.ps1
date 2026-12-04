@@ -23,6 +23,13 @@ if (-not (Test-Path (Join-Path $Root "frontend\node_modules"))) {
     exit 1
 }
 
+# Configure Paddle before the dependency import check.
+$env:HF_HUB_DISABLE_XET = "1"
+$env:PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK = "True"
+$env:FLAGS_use_mkldnn = "0"
+$env:PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT = "0"
+$env:PHARMA_OCR_WARMUP_ON_STARTUP = "true"
+
 Write-Host "[OK] Checking Python dependencies (FastAPI, PaddleOCR, pdfplumber)..." -ForegroundColor DarkCyan
 & $PythonExe -c "import fastapi, sqlalchemy, pdfplumber, paddleocr, cv2" 2>$null
 if ($LASTEXITCODE -ne 0) {
@@ -45,13 +52,6 @@ foreach ($Port in @(8000, 5173)) {
         exit 1
     }
 }
-
-# 3. CPU-safe runtime flags (100% local processing)
-$env:HF_HUB_DISABLE_XET = "1"
-$env:PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK = "True"
-$env:FLAGS_use_mkldnn = "0"
-$env:PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT = "0"
-$env:PHARMA_OCR_WARMUP_ON_STARTUP = "true"
 
 $BackendProc = $null
 $FrontendProc = $null
