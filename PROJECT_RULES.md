@@ -1,0 +1,22 @@
+# PHARMA OCR — Development Rules
+- Deadline: two days.
+- Prioritize functional OCR over visual effects.
+- Use real OCR inference, never simulated results.
+- Use CPU-compatible dependencies.
+- Never fabricate invoice information.
+- Missing information must be null.
+- Preserve the original extracted text.
+- Every critical field requires human verification.
+- Never automatically approve an invoice.
+- Inventory changes require explicit approval.
+- Prevent duplicate inventory transactions.
+- Use Decimal for currency calculations.
+- Keep invoice processing local.
+- Never upload confidential invoices externally.
+- Use synthetic data during development.
+- Never expose API keys or secrets.
+- Verify library compatibility before installation.
+- Run tests after every completed module.
+- Maintain PROGRESS.md and README.md.
+- Report unfinished features honestly.
+- Create Git checkpoints after working milestones.

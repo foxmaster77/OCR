@@ -1,0 +1,13 @@
+paddlepaddle==3.3.1
+paddleocr[doc-parser]==3.8.0
+pdfplumber
+pypdfium2
+fastapi
+uvicorn[standard]
+sqlalchemy
+pydantic-settings
+python-multipart
+openpyxl
+pytest
+httpx
+reportlab

@@ -1,0 +1,27 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# Database & Local Storage (never commit uploaded invoices or local DBs)
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.tsbuildinfo
+backend/data/uploads/
+backend/data/processed/
+backend/data/*.db
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+.env

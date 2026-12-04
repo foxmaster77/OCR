@@ -1,0 +1,181 @@
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from enum import Enum as PyEnum
+
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class InvoiceStatus(str, PyEnum):
+    DRAFT = "DRAFT"
+    NEEDS_REVIEW = "NEEDS_REVIEW"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+
+
+class Supplier(Base):
+    __tablename__ = "suppliers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    gstin: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    invoices: Mapped[list["Invoice"]] = relationship("Invoice", back_populates="supplier")
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    file_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    page_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+
+    status: Mapped[str] = mapped_column(String(32), default=InvoiceStatus.NEEDS_REVIEW.value, nullable=False, index=True)
+    processing_method: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    processing_duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    # Header fields (missing values remain NULL)
+    invoice_number: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    invoice_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    po_number: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"), nullable=True, index=True)
+    supplier_name_raw: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    supplier_gstin_raw: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    supplier_address_raw: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payment_details: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Monetary totals stored as exact Decimal / Numeric
+    taxable_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    cgst_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    sgst_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    igst_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    discount_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    round_off: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    grand_total: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+
+    # Raw evidence & validation payloads
+    raw_ocr_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    validation_warnings_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    header_evidence_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    supplier: Mapped[Supplier | None] = relationship("Supplier", back_populates="invoices")
+    items: Mapped[list["InvoiceItem"]] = relationship(
+        "InvoiceItem", back_populates="invoice", cascade="all, delete-orphan", order_by="InvoiceItem.row_index"
+    )
+    audit_logs: Mapped[list["AuditLog"]] = relationship(
+        "AuditLog", back_populates="invoice", cascade="all, delete-orphan", order_by="AuditLog.created_at.desc()"
+    )
+
+
+class InvoiceItem(Base):
+    __tablename__ = "invoice_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
+    row_index: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    product_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    manufacturer: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    hsn_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    batch_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mfg_date: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    expiry_date: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    expiry_precision: Mapped[str | None] = mapped_column(String(16), nullable=True)  # "MONTH" | "DAY" | None
+    pack_size: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    free_quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    mrp: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    purchase_rate: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
+    tax_percent: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
+    line_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+
+    confidence: Mapped[float | None] = mapped_column(nullable=True)
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    raw_row_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    invoice: Mapped["Invoice"] = relationship("Invoice", back_populates="items")
+
+
+class InventoryItem(Base):
+    __tablename__ = "inventory_items"
+    __table_args__ = (
+        UniqueConstraint("product_name", "batch_number", "pack_size", name="uq_inventory_product_batch_pack"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    product_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    manufacturer: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    hsn_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    batch_number: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    expiry_date: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    expiry_precision: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    pack_size: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+
+    quantity_on_hand: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=Decimal("0"), nullable=False)
+    free_quantity_on_hand: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=Decimal("0"), nullable=False)
+    mrp: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    last_purchase_rate: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class InventoryTransaction(Base):
+    __tablename__ = "inventory_transactions"
+    __table_args__ = (
+        UniqueConstraint("invoice_id", "invoice_item_id", name="uq_inv_tx_invoice_item"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id"), nullable=False, index=True)
+    invoice_item_id: Mapped[int] = mapped_column(ForeignKey("invoice_items.id"), nullable=False)
+    inventory_item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"), nullable=False, index=True)
+    transaction_type: Mapped[str] = mapped_column(String(32), default="PURCHASE_IN", nullable=False)
+    quantity_delta: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
+    free_quantity_delta: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=Decimal("0"), nullable=False)
+    unit_rate: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    field_path: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    old_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    new_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    actor: Mapped[str] = mapped_column(String(64), default="department_staff", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    invoice: Mapped["Invoice"] = relationship("Invoice", back_populates="audit_logs")
