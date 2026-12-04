@@ -326,6 +326,19 @@ export interface BenchmarkReport {
   status?: string;
   message?: string;
   layouts_evaluated?: number;
+  pilot_performance?: {
+    hardware: string;
+    workload_note: string;
+    rows: Array<{
+      document: string;
+      mode: string;
+      samples: number;
+      median_ms: number;
+      fields_matched: number;
+      fields_checked: number;
+      rows_matched: number;
+    }>;
+  };
   before_after?: {
     baseline_accuracy_pct: number;
     adaptive_recovery_accuracy_pct: number;

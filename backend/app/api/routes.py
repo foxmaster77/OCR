@@ -1068,4 +1068,8 @@ def get_benchmark_results(_user: User = Depends(get_current_user)):
     bench_path = Path(__file__).resolve().parents[2] / "tests" / "artifacts" / "parser_benchmark.json"
     if not bench_path.exists():
         return {"status": "not_run", "message": "Run backend/tests/benchmark_parser.py to generate measured metrics."}
-    return json.loads(bench_path.read_text(encoding="utf-8"))
+    report = json.loads(bench_path.read_text(encoding="utf-8"))
+    pilot_path = bench_path.with_name("pilot_benchmark.json")
+    if pilot_path.is_file():
+        report["pilot_performance"] = json.loads(pilot_path.read_text(encoding="utf-8"))
+    return report

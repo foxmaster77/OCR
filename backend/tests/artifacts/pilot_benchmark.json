@@ -1,0 +1,78 @@
+{
+  "hardware": "AMD Ryzen 7 5800H, 16 logical CPUs",
+  "workload_note": "One synthetic layout per document type. Background CPU load varied across runs.",
+  "rows": [
+    {
+      "document": "Native PDF",
+      "mode": "Stable 28f0b28",
+      "samples": 5,
+      "median_ms": 111,
+      "fields_matched": 30,
+      "fields_checked": 30,
+      "rows_matched": 5
+    },
+    {
+      "document": "Native PDF",
+      "mode": "Adaptive",
+      "samples": 5,
+      "median_ms": 128,
+      "fields_matched": 30,
+      "fields_checked": 30,
+      "rows_matched": 5
+    },
+    {
+      "document": "Native PDF",
+      "mode": "Rapid",
+      "samples": 5,
+      "median_ms": 129,
+      "fields_matched": 30,
+      "fields_checked": 30,
+      "rows_matched": 5
+    },
+    {
+      "document": "Native PDF",
+      "mode": "Precision",
+      "samples": 5,
+      "median_ms": 115,
+      "fields_matched": 30,
+      "fields_checked": 30,
+      "rows_matched": 5
+    },
+    {
+      "document": "Raster invoice",
+      "mode": "Stable 28f0b28",
+      "samples": 2,
+      "median_ms": 22103.5,
+      "fields_matched": 12,
+      "fields_checked": 12,
+      "rows_matched": 2
+    },
+    {
+      "document": "Raster invoice",
+      "mode": "Adaptive",
+      "samples": 2,
+      "median_ms": 24594,
+      "fields_matched": 12,
+      "fields_checked": 12,
+      "rows_matched": 2
+    },
+    {
+      "document": "Raster invoice",
+      "mode": "Rapid",
+      "samples": 2,
+      "median_ms": 37457,
+      "fields_matched": 12,
+      "fields_checked": 12,
+      "rows_matched": 2
+    },
+    {
+      "document": "Raster invoice",
+      "mode": "Precision",
+      "samples": 2,
+      "median_ms": 46518.5,
+      "fields_matched": 12,
+      "fields_checked": 12,
+      "rows_matched": 2
+    }
+  ]
+}

@@ -252,6 +252,7 @@ test.describe("PHARMA OCR Complete Browser E2E Verification", () => {
     await page.getByRole("link", { name: "Research Lab" }).click();
     await expect(page).toHaveURL(/\/research-lab$/);
     await expect(page.getByRole("heading", { name: "Intelligence Benchmark" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Synthetic OCR mode comparison" })).toBeVisible();
     await expect(page.getByText("L10_low_quality_skewed_ocr")).toBeVisible();
     await shot(page, "desktop-1440x900", "08_research_lab");
 
