@@ -1,23 +1,23 @@
 # PHARMA OCR — Development Progress
 
 ## Current Status
-- **Stage:** Prompt 8 Complete — Advanced Pharmacy Intelligence, Queueing & Data Safety Verified
+- **Stage:** Prompt 9 Complete — Enterprise Hardening, RBAC Security, Concurrency, Bundle Optimization & Delivery Docs Verified
 - **Last Updated:** 2026-12-05
 
 ## Completed
-- [x] **Milestones 1–7:** Repo, `PROJECT_RULES.md`, `IMPLEMENTATION_PLAN.md`, `.venv`, Hybrid `pdfplumber` + OpenCV + `PaddleOCR` engine, Spatial/Semantic/Confidence/Decimal Pharmacy Intelligence Engine, 8-view Clinical SaaS Frontend + Split-Screen Review Workspace, `start.ps1`, Automated Playwright Browser E2E
-- [x] **Prompt 8 — Advanced Pharmacy-Specific Intelligence:**
-  - **Adaptive Supplier Memory (`supplier_memory.py` + `supplier_templates` table):** Versioned column-mapping templates learned strictly from explicitly `APPROVED` invoices (never from `REJECTED` or unverified documents), with inspection & reset UI in Suppliers
-  - **Selective OCR Recovery (`ocr_recovery.py`):** Crop-upscaled OpenCV (`contrast` & `sharpen`) re-recognition on uncertain/ambiguous fields using the shared singleton `PaddleOCR` model; original values preserved, disagreements flagged in validation
-  - **Product Master Intelligence (`product_master_service.py` + `product_master` table):** Editable local catalog & non-automatic suggestions in Review Workspace with strict conflict guards blocking cross-strength / cross-pack merges
-  - **CPU-Aware Sequential Bulk Queue (`bulk_queue.py` + `bulk_jobs`):** Multi-file upload, single-worker sequential OCR processing, live progress polling, cancellation, and failure retry; all queued invoices remain `NEEDS_REVIEW`
-  - **Configurable Expiry Intelligence:** `30d / 60d / 90d` dashboard & inventory thresholds using exact `calendar.monthrange` month-end calculation (`MONTH` vs `DAY` precision preserved)
-  - **Local Data Safety (`backup_service.py`):** WAL-consistent online SQLite `.db` backup download, integrity-checked restore with automatic pre-restore snapshot, and safety/deployment checklist
+- [x] **Milestones 1–8:** Hybrid `pdfplumber` + OpenCV + `PaddleOCR` engine, Spatial/Semantic/Decimal Pharmacy Intelligence, Split-Screen Verification UI, Adaptive Supplier Memory, Selective OCR Recovery, Product Master Intelligence, Sequential Bulk Queue, Configurable 30/60/90-day Expiry Alerts, Online SQLite Backup/Restore
+- [x] **Prompt 9 — Enterprise Hardening & Delivery Package:**
+  - **Phase 1 Security & RBAC (`auth_service.py`, `SecurityAdminPage.tsx`, `AuthGate.tsx`):** Zero hardcoded passwords (first-launch Admin Setup), PBKDF2-HMAC-SHA256 (`310k` iterations), `ADMIN` / `OPERATOR` / `AUDITOR` server-side enforcement across all routes & file/report/backup endpoints, sliding-window login rate limiter (`429`), expiring HttpOnly sessions, and `security_events` audit log
+  - **Phase 2 Concurrency & DB Reliability:** Serialized `_APPROVAL_LOCK` + transactional integrity protection on `approve_invoice`, `OcrEngineManager._infer_lock` preventing unsafe concurrent model access, and `recover_incomplete_jobs()` resuming interrupted bulk jobs on restart
+  - **Phase 3 Performance & Limits (`benchmark_performance.py`, `PERFORMANCE_REPORT.md`):** Measured cold init (`22,765 ms`), native PDF (`245 ms`), raster OCR (`34–88s`), selective recovery (`2.7s`), and Peak RSS (`2,477.88 MB`); enforced configurable `25 MB` / `50 pages` / `40M pixels` limits
+  - **Phase 4 Frontend Optimization (`vite.config.ts`, `App.tsx`, `ReviewWorkspacePage.tsx`):** Route lazy-loading + vendor chunks cut entry JS from `797.60 KB` to `18.48 KB` (`0` Vite warnings); added `Ctrl+S` shortcut and `50`-row table pagination for 200+ row invoices
+  - **Phase 5 Held-Out Evaluation (`evaluation.py`):** Local CER/WER/critical/missing/incorrect evaluator strictly separating `train_template` from `held_out_eval` (honestly marks real-world accuracy `PENDING_REAL_INVOICES` until external department invoices are supplied)
+  - **Phase 6 Stress Testing (`test_stress_reliability.py`):** Verified 10-page / 200-row invoice, 4-thread concurrent approval race protection, queue restart recovery, and split evaluation isolation
+  - **Phase 7–8 Delivery Package:** Upgraded [start.ps1](file:///c:/Users/netfl/Downloads/OCR/start.ps1) and added [ENTERPRISE_AUDIT.md](file:///c:/Users/netfl/Downloads/OCR/ENTERPRISE_AUDIT.md), [PERFORMANCE_REPORT.md](file:///c:/Users/netfl/Downloads/OCR/PERFORMANCE_REPORT.md), [SECURITY_REPORT.md](file:///c:/Users/netfl/Downloads/OCR/SECURITY_REPORT.md), and [DEPLOYMENT_GUIDE.md](file:///c:/Users/netfl/Downloads/OCR/DEPLOYMENT_GUIDE.md)
 - [x] **Verification After Final Edits:**
-  - `pytest backend/tests -v`: **19/19 passed** in `266.68s`
-  - `cd frontend; npm run build`: **passed** in `9.83s` (`0` TypeScript errors)
-  - `cd frontend; npm run test:e2e`: **1/1 passed** in `1.4m` (Desktop/Tablet/Mobile viewports, zero console/page/404/5xx errors, 29 screenshots saved under `artifacts/browser-qa/`)
-  - Benchmarks: [OCR_BENCHMARK.md](file:///c:/Users/netfl/Downloads/OCR/OCR_BENCHMARK.md) & [PARSER_BENCHMARK.md](file:///c:/Users/netfl/Downloads/OCR/PARSER_BENCHMARK.md) (`100.0%` on 11-layout suite; Adaptive Supplier Memory challenge `16.67%` baseline → `83.33%` after learning)
+  - `pytest backend/tests -v`: **24/24 passed** in `391.37s`
+  - `cd frontend; npm run build`: **passed** in `15.72s` (`0` TypeScript errors, `0` chunk warnings)
+  - `cd frontend; npm run test:e2e`: **1/1 passed** in `1.9m` (first-time Admin setup, user provisioning, all 9 views, Desktop/Tablet/Mobile viewports, zero console/page/404/5xx errors)
 
-## Next Steps (Department Rollout)
-- [ ] **Department Acceptance Testing:** Benchmark 10–50 real anonymized pharmacy department invoices and host behind a TLS/authenticated department reverse proxy
+## Next Steps (Department Acceptance)
+- [ ] **Real-World Acceptance Testing:** Place 10–50 authorized anonymized pharmacy invoices + `.gt.json` annotations in `backend/data/real_eval/` to measure real-world CER/WER/accuracy before department rollout

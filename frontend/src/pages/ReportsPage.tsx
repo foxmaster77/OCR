@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { Database, Download, FileSpreadsheet, FileText, ShieldCheck, Upload } from "lucide-react";
 import { api } from "../api/client";
 import { formatINR, StatusBadge } from "../components/StatusBadge";
-import type { InvoiceSummary, SystemSafetyStatus } from "../types/api";
+import type { InvoiceSummary, SystemSafetyStatus, UserRole } from "../types/api";
 
-export function ReportsPage() {
+export function ReportsPage({ userRole = "OPERATOR" }: { userRole?: UserRole }) {
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -198,29 +198,37 @@ export function ReportsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={api.backupDatabaseUrl()}
-              onClick={() => window.setTimeout(loadSafety, 800)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-4 py-2 text-xs font-semibold text-white hover:bg-navy-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Download DB backup (.db)
-            </a>
+            {userRole === "ADMIN" ? (
+              <>
+                <a
+                  href={api.backupDatabaseUrl()}
+                  onClick={() => window.setTimeout(loadSafety, 800)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-4 py-2 text-xs font-semibold text-white hover:bg-navy-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download DB backup (.db)
+                </a>
 
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-navy-900 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
-              <Upload className="h-3.5 w-3.5" />
-              <span>{restoring ? "Restoring..." : "Restore backup (.db)"}</span>
-              <input
-                type="file"
-                accept=".db,.sqlite,.sqlite3"
-                disabled={restoring}
-                onChange={(e) => {
-                  void handleRestore(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-                className="hidden"
-              />
-            </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-navy-900 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>{restoring ? "Restoring..." : "Restore backup (.db)"}</span>
+                  <input
+                    type="file"
+                    accept=".db,.sqlite,.sqlite3"
+                    disabled={restoring}
+                    onChange={(e) => {
+                      void handleRestore(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </>
+            ) : (
+              <span className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-800">
+                Database backup &amp; restore restricted to ADMIN role
+              </span>
+            )}
           </div>
         </div>
 

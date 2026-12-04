@@ -247,6 +247,10 @@ def run_benchmark() -> dict:
         results = []
         model_ids = []
         with TestClient(app) as client:
+            assert client.post(
+                "/api/auth/setup",
+                json={"username": "bench_ocr_admin", "full_name": "Bench Admin", "password": "Password123"},
+            ).status_code == 200
             for s in samples:
                 print(f"Benchmarking: {s.name}...", flush=True)
                 res = client.post(

@@ -8,23 +8,27 @@ import {
   FlaskConical,
   History,
   LayoutDashboard,
+  LogOut,
   Menu,
   Moon,
   Package,
   ScanLine,
+  Shield,
   Sun,
   X,
 } from "lucide-react";
-import type { HealthStatus } from "../types/api";
+import type { HealthStatus, UserRecord } from "../types/api";
 
 interface LayoutProps {
   health: HealthStatus | null;
+  user: UserRecord;
+  onLogout: () => void;
   darkMode: boolean;
   onToggleDark: () => void;
   children: React.ReactNode;
 }
 
-const NAV_ITEMS = [
+const BASE_NAV_ITEMS = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
   { to: "/upload", label: "Scan invoice", icon: ScanLine },
   { to: "/review", label: "OCR review", icon: FileCheck2 },
@@ -35,12 +39,17 @@ const NAV_ITEMS = [
   { to: "/research-lab", label: "Research Lab", icon: FlaskConical },
 ];
 
-export function Layout({ health, darkMode, onToggleDark, children }: LayoutProps) {
+export function Layout({ health, user, onLogout, darkMode, onToggleDark, children }: LayoutProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const navItems =
+    user.role === "ADMIN"
+      ? [...BASE_NAV_ITEMS, { to: "/security", label: "Security", icon: Shield }]
+      : BASE_NAV_ITEMS;
+
   const navContent = (
-    <nav className="flex flex-col gap-1 px-3 py-4">
-      {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+    <nav className="flex flex-col gap-1 px-3 py-4" aria-label="Main navigation">
+      {navItems.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
@@ -92,7 +101,7 @@ export function Layout({ health, darkMode, onToggleDark, children }: LayoutProps
             {health ? `${health.ocr_backend}` : "Connecting..."}
           </div>
           <div className="mt-1 text-[11px] text-slate-400">
-            Confidentiality: 100% Local SQLite
+            RBAC Active · {user.role}
           </div>
         </div>
       </aside>
@@ -143,6 +152,9 @@ export function Layout({ health, darkMode, onToggleDark, children }: LayoutProps
           </div>
 
           <div className="flex items-center gap-2">
+            <span className="hidden rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300 sm:inline-flex">
+              {user.username} ({user.role})
+            </span>
             <button
               type="button"
               onClick={onToggleDark}
@@ -150,6 +162,15 @@ export function Layout({ health, darkMode, onToggleDark, children }: LayoutProps
             >
               {darkMode ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5" />}
               <span>{darkMode ? "Light" : "Dark"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              aria-label="Sign out"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign out</span>
             </button>
           </div>
         </header>

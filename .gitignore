@@ -22,6 +22,8 @@ frontend/e2e/.runtime.json
 backend/data/uploads/
 backend/data/processed/
 backend/data/backups/
+backend/data/real_eval/
+backend/data/.session_secret
 backend/data/*.db
 
 # Logs & OS

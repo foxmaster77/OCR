@@ -13,9 +13,11 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core import config, database
 from app.main import app
+from app.services.auth_service import login_rate_limiter
 
 
 def _reset_test_env(tmp_path: Path, monkeypatch):
+    login_rate_limiter.reset_all()
     test_db = tmp_path / "test_pharma_ocr.db"
     monkeypatch.setattr(config.settings, "database_url", f"sqlite:///{test_db.as_posix()}")
     monkeypatch.setattr(config.settings, "upload_dir", tmp_path / "uploads")
@@ -42,6 +44,10 @@ def _make_sample_pdf() -> bytes:
 def test_health_and_dashboard(tmp_path: Path, monkeypatch):
     _reset_test_env(tmp_path, monkeypatch)
     with TestClient(app) as client:
+        assert client.post(
+            "/api/auth/setup",
+            json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+        ).status_code == 200
         res = client.get("/api/health")
         assert res.status_code == 200
         body = res.json()
@@ -60,6 +66,10 @@ def test_pdf_ingestion_draft_and_idempotent_approval(tmp_path: Path, monkeypatch
     pdf_bytes = _make_sample_pdf()
 
     with TestClient(app) as client:
+        assert client.post(
+            "/api/auth/setup",
+            json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+        ).status_code == 200
         upload = client.post(
             "/api/invoices/upload?run_ocr=true",
             files={"file": ("sample_invoice.pdf", pdf_bytes, "application/pdf")},
@@ -132,6 +142,10 @@ def test_pdf_ingestion_draft_and_idempotent_approval(tmp_path: Path, monkeypatch
 def test_corrupted_and_unsupported_uploads_rejected(tmp_path: Path, monkeypatch):
     _reset_test_env(tmp_path, monkeypatch)
     with TestClient(app) as client:
+        assert client.post(
+            "/api/auth/setup",
+            json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+        ).status_code == 200
         bad_ext = client.post(
             "/api/invoices/upload?run_ocr=false",
             files={"file": ("notes.txt", b"hello", "text/plain")},

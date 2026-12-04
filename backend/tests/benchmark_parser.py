@@ -530,6 +530,10 @@ def run_parser_benchmark() -> dict:
         database.init_db()
 
         with TestClient(app) as client:
+            assert client.post(
+                "/api/auth/setup",
+                json={"username": "bench_admin", "full_name": "Bench Admin", "password": "Password123"},
+            ).status_code == 200
             for lay in layouts:
                 print(f"Evaluating {lay.layout_id}...", flush=True)
                 res = client.post(
@@ -701,6 +705,10 @@ def _run_before_after_challenge() -> dict:
 
         try:
             with TestClient(app) as client:
+                assert client.post(
+                    "/api/auth/setup",
+                    json={"username": "bench_admin2", "full_name": "Bench Admin", "password": "Password123"},
+                ).status_code == 200
                 # Before: upload without learned supplier template
                 uploaded_before = []
                 for idx, cc in enumerate(challenge_cases):

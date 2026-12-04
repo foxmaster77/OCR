@@ -14,9 +14,11 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core import config, database
 from app.main import app
+from app.services.auth_service import login_rate_limiter
 
 
 def _reset_test_env(tmp_path: Path, monkeypatch):
+    login_rate_limiter.reset_all()
     test_db = tmp_path / "test_store.db"
     monkeypatch.setattr(config.settings, "database_url", f"sqlite:///{test_db.as_posix()}")
     monkeypatch.setattr(config.settings, "upload_dir", tmp_path / "uploads")
@@ -54,6 +56,10 @@ def test_file_hash_ocr_cache_and_rejection_workflow(tmp_path: Path, monkeypatch)
     pdf_bytes = _make_invoice_pdf("CACHE-001", "11/2028")
 
     with TestClient(app) as client:
+        assert client.post(
+            "/api/auth/setup",
+            json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+        ).status_code == 200
         r1 = client.post("/api/invoices/upload?run_ocr=true", files={"file": ("inv1.pdf", pdf_bytes, "application/pdf")})
         assert r1.status_code == 200
         d1 = r1.json()
@@ -97,6 +103,10 @@ def test_inventory_expiry_filters_and_benchmark_endpoint(tmp_path: Path, monkeyp
     pdf_bytes = _make_invoice_pdf("EXP-001", expired_exp)
 
     with TestClient(app) as client:
+        assert client.post(
+            "/api/auth/setup",
+            json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+        ).status_code == 200
         up = client.post("/api/invoices/upload?run_ocr=true", files={"file": ("exp.pdf", pdf_bytes, "application/pdf")}).json()
         app_res = client.post(f"/api/invoices/{up['id']}/approve")
         assert app_res.status_code == 200

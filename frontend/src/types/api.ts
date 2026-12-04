@@ -271,6 +271,56 @@ export interface RestoreResponse {
   audit_logs_count: number;
 }
 
+export type UserRole = "ADMIN" | "OPERATOR" | "AUDITOR";
+
+export interface UserRecord {
+  id: number;
+  username: string;
+  full_name: string;
+  role: UserRole;
+  is_active: boolean;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AuthStatusResponse {
+  setup_required: boolean;
+  authenticated: boolean;
+  user: UserRecord | null;
+}
+
+export interface AuthTokenResponse {
+  user: UserRecord;
+  access_token: string;
+  expires_at: string;
+}
+
+export interface SecurityEventRecord {
+  id: number;
+  event_type: string;
+  username: string | null;
+  role: string | null;
+  client_ip: string | null;
+  detail: string | null;
+  created_at: string;
+}
+
+export interface RealWorldEvalReport {
+  real_world_status: "PENDING_REAL_INVOICES" | "EVALUATED";
+  dataset_dir: string;
+  message?: string;
+  held_out_samples: number;
+  train_samples_skipped: number;
+  avg_cer?: number | null;
+  avg_wer?: number | null;
+  field_exact_match_pct?: number;
+  critical_field_accuracy_pct?: number;
+  complete_row_accuracy_pct?: number;
+  missing_field_rate_pct?: number;
+  incorrect_field_rate_pct?: number;
+  avg_duration_ms?: number;
+}
+
 export interface BenchmarkReport {
   status?: string;
   message?: string;

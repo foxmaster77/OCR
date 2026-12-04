@@ -15,9 +15,11 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core import config, database
 from app.main import app
+from app.services.auth_service import login_rate_limiter
 
 
 def _reset_test_env(tmp_path: Path, monkeypatch, enable_ppstructure: bool = False):
+    login_rate_limiter.reset_all()
     test_db = tmp_path / "test_ocr.db"
     monkeypatch.setattr(config.settings, "database_url", f"sqlite:///{test_db.as_posix()}")
     monkeypatch.setattr(config.settings, "upload_dir", tmp_path / "uploads")
@@ -144,6 +146,10 @@ def test_real_ocr_on_raster_and_rotated_invoice(tmp_path: Path, monkeypatch):
     rotated.save(rot_buf, format="PNG")
 
     with TestClient(app) as client:
+        assert client.post(
+            "/api/auth/setup",
+            json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+        ).status_code == 200
         res = client.post(
             "/api/invoices/upload?run_ocr=true",
             files={"file": ("rotated_scan.png", rot_buf.getvalue(), "image/png")},
@@ -179,6 +185,10 @@ def test_real_ocr_on_scanned_and_multipage_native_pdf(tmp_path: Path, monkeypatc
     scanned_pdf = make_scanned_pdf_from_image(make_synthetic_invoice_image())
 
     with TestClient(app) as client:
+        assert client.post(
+            "/api/auth/setup",
+            json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+        ).status_code == 200
         r_native = client.post(
             "/api/invoices/upload?run_ocr=true",
             files={"file": ("multipage_native.pdf", native_pdf, "application/pdf")},
@@ -218,6 +228,10 @@ def test_real_ocr_on_skewed_low_contrast_jpeg(tmp_path: Path, monkeypatch):
     low_contrast.save(jpg_buf, format="JPEG", quality=80)
 
     with TestClient(app) as client:
+        assert client.post(
+            "/api/auth/setup",
+            json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+        ).status_code == 200
         res = client.post(
             "/api/invoices/upload?run_ocr=true",
             files={"file": ("skewed_low_contrast.jpg", jpg_buf.getvalue(), "image/jpeg")},

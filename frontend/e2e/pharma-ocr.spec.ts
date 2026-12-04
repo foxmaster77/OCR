@@ -51,12 +51,19 @@ test.describe("PHARMA OCR Complete Browser E2E Verification", () => {
     const corruptPdf = path.join(fixturesDir, "pw_corrupt.pdf");
 
     // ------------------------------------------------------------------
-    // 1. Overview Dashboard + Dark/Light Mode + Corrupted Upload Rejection
+    // 1. First-Time Admin Setup + Overview Dashboard + Dark/Light Mode
     // ------------------------------------------------------------------
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Initial administrator setup" })).toBeVisible();
+    await page.getByLabel("Username").fill("e2e_admin");
+    await page.getByLabel("Full name").fill("E2E Pharmacy Admin");
+    await page.getByLabel("Password").fill("AdminPass123");
+    await page.getByRole("button", { name: /Create administrator/i }).click();
+
     await expect(page.getByRole("heading", { name: "Store intelligence." })).toBeVisible();
     await expect(page.getByText(/API OK · DB Connected/)).toBeVisible();
+    await expect(page.getByText("e2e_admin (ADMIN)")).toBeVisible();
     await expect(page.getByText("Invoices processed", { exact: true })).toBeVisible();
     await expect(page.getByText("Inventory records", { exact: true })).toBeVisible();
     await expect(page.getByText("Pending review", { exact: true })).toBeVisible();
@@ -285,9 +292,22 @@ test.describe("PHARMA OCR Complete Browser E2E Verification", () => {
     ]);
     expect(bkpDownload.suggestedFilename()).toMatch(/^pharma_ocr_backup_.*\.db$/);
 
-    // Research Lab -> Prompt 8 Before/After accuracy comparison
+    // Research Lab -> Prompt 8 Before/After + Held-Out Real-World Eval status
     await page.getByRole("link", { name: "Research Lab" }).click();
     await expect(page.getByText("Adaptive + Recovery Accuracy")).toBeVisible();
+    await expect(page.getByText(/Real-World Held-Out Evaluation: PENDING_REAL_INVOICES/)).toBeVisible();
+
+    // Security & Access Control Admin view (/security)
+    await page.getByRole("link", { name: "Security" }).click();
+    await expect(page).toHaveURL(/\/security$/);
+    await expect(page.getByRole("heading", { name: /Access control/i })).toBeVisible();
+    await page.getByPlaceholder("Username (min 3 chars)").fill("store_op1");
+    await page.getByPlaceholder("Full name").fill("Store Operator");
+    await page.getByPlaceholder(/Password/i).fill("OperPass123");
+    await page.getByRole("button", { name: "Provision user" }).click();
+    await expect(page.getByText("store_op1", { exact: true })).toBeVisible();
+    await expect(page.getByText("CREATE_USER")).toBeVisible();
+    await shot(page, "desktop-1440x900", "09_security_admin");
 
     // Scan invoice -> Bulk queue mode
     await page.getByRole("link", { name: "Scan invoice" }).click();
@@ -326,6 +346,7 @@ test.describe("PHARMA OCR Complete Browser E2E Verification", () => {
         { path: "/suppliers", name: "06_suppliers" },
         { path: "/reports", name: "07_reports" },
         { path: "/research-lab", name: "08_research_lab" },
+        { path: "/security", name: "09_security" },
       ]) {
         await page.goto(routeInfo.path);
         await page.waitForLoadState("networkidle");

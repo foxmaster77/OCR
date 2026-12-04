@@ -3,7 +3,7 @@ from decimal import Decimal
 import json
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
@@ -19,11 +19,16 @@ from app.models.entities import (
     Invoice,
     InvoiceStatus,
     ProductMaster,
+    SecurityEvent,
     Supplier,
     SupplierTemplateModel,
+    User,
+    UserRole,
 )
 from app.schemas.invoice import (
     ApproveRequest,
+    AuthStatusResponse,
+    AuthTokenResponse,
     BulkJobRead,
     DashboardStats,
     HealthResponse,
@@ -32,17 +37,39 @@ from app.schemas.invoice import (
     InvoiceDraftUpdate,
     InvoiceSummary,
     LearnTemplateRequest,
+    LoginRequest,
     ProductMasterCreate,
     ProductMasterRead,
     ProductMasterUpdate,
     ProductSuggestion,
     RejectRequest,
     RestoreResponse,
+    SecurityEventRead,
     SelectiveRecoveryResponse,
+    SetupAdminRequest,
     SupplierRead,
     SupplierTemplateRead,
     SupplierTemplateUpdate,
     SystemSafetyStatus,
+    UserCreateRequest,
+    UserRead,
+    UserUpdateRequest,
+)
+from app.services.auth_service import (
+    SESSION_COOKIE_NAME,
+    authenticate_and_issue_session,
+    bootstrap_admin_account,
+    create_session_for_user,
+    create_user_account,
+    extract_token_from_request,
+    get_current_user,
+    hash_password,
+    needs_initial_setup,
+    record_security_event,
+    require_roles,
+    resolve_user_from_token,
+    revoke_session_token,
+    validate_password_strength,
 )
 from app.services.backup_service import (
     BackupError,
@@ -52,6 +79,7 @@ from app.services.backup_service import (
     restore_sqlite_backup,
 )
 from app.services.bulk_queue import bulk_queue_manager
+from app.services.evaluation import evaluate_ground_truth_dataset
 from app.services.export_service import generate_csv_report, generate_excel_report
 from app.services.ingestion import (
     IngestionError,
@@ -72,6 +100,24 @@ from app.services.supplier_memory import (
 from app.services.validator import classify_expiry
 
 router = APIRouter(prefix="/api")
+
+require_operator_or_admin = require_roles(UserRole.ADMIN, UserRole.OPERATOR)
+require_admin_only = require_roles(UserRole.ADMIN)
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=settings.session_ttl_minutes * 60,
+        path="/",
+    )
 
 
 def _serialize_template(row: SupplierTemplateModel) -> SupplierTemplateRead:
@@ -118,9 +164,182 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
     )
 
 
+# ------------------------------------------------------------------
+# Authentication, Sessions & User Administration (Phase 1)
+# ------------------------------------------------------------------
+
+
+@router.get("/auth/status", response_model=AuthStatusResponse)
+def auth_status(request: Request, db: Session = Depends(get_db)) -> AuthStatusResponse:
+    setup_req = needs_initial_setup(db)
+    token = extract_token_from_request(request)
+    user = resolve_user_from_token(db, token)
+    return AuthStatusResponse(
+        setup_required=setup_req,
+        authenticated=user is not None,
+        user=UserRead.model_validate(user) if user else None,
+    )
+
+
+@router.post("/auth/setup", response_model=AuthTokenResponse)
+def setup_initial_admin(
+    payload: SetupAdminRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthTokenResponse:
+    try:
+        user = bootstrap_admin_account(
+            db,
+            username=payload.username,
+            full_name=payload.full_name,
+            password=payload.password,
+            client_ip=_client_ip(request),
+        )
+    except ValueError as exc:
+        code = 403 if "already been completed" in str(exc) else 400
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
+
+    raw_token, sess = create_session_for_user(db, user, client_ip=_client_ip(request))
+    _set_session_cookie(response, raw_token)
+    return AuthTokenResponse(
+        user=UserRead.model_validate(user),
+        access_token=raw_token,
+        expires_at=sess.expires_at,
+    )
+
+
+@router.post("/auth/login", response_model=AuthTokenResponse)
+def login_endpoint(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthTokenResponse:
+    user, raw_token, sess = authenticate_and_issue_session(
+        db,
+        username=payload.username,
+        password=payload.password,
+        client_ip=_client_ip(request),
+    )
+    _set_session_cookie(response, raw_token)
+    return AuthTokenResponse(
+        user=UserRead.model_validate(user),
+        access_token=raw_token,
+        expires_at=sess.expires_at,
+    )
+
+
+@router.post("/auth/logout")
+def logout_endpoint(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    token = extract_token_from_request(request)
+    revoke_session_token(db, token, client_ip=_client_ip(request))
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    return {"status": "logged_out"}
+
+
+@router.get("/auth/me", response_model=UserRead)
+def get_me(current_user: User = Depends(get_current_user)) -> UserRead:
+    return UserRead.model_validate(current_user)
+
+
+@router.get("/users", response_model=list[UserRead])
+def list_users(
+    _admin: User = Depends(require_admin_only),
+    db: Session = Depends(get_db),
+) -> list[UserRead]:
+    rows = db.scalars(select(User).order_by(User.id.asc())).all()
+    return [UserRead.model_validate(r) for r in rows]
+
+
+@router.post("/users", response_model=UserRead)
+def create_user_endpoint(
+    payload: UserCreateRequest,
+    request: Request,
+    admin: User = Depends(require_admin_only),
+    db: Session = Depends(get_db),
+) -> UserRead:
+    try:
+        user = create_user_account(
+            db,
+            username=payload.username,
+            full_name=payload.full_name,
+            role=payload.role,
+            password=payload.password,
+            actor=admin,
+            client_ip=_client_ip(request),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return UserRead.model_validate(user)
+
+
+@router.put("/users/{user_id}", response_model=UserRead)
+def update_user_endpoint(
+    user_id: int,
+    payload: UserUpdateRequest,
+    request: Request,
+    admin: User = Depends(require_admin_only),
+    db: Session = Depends(get_db),
+) -> UserRead:
+    target = db.get(User, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if payload.full_name is not None:
+        target.full_name = payload.full_name.strip() or target.full_name
+    if payload.role is not None:
+        if payload.role not in (UserRole.ADMIN.value, UserRole.OPERATOR.value, UserRole.AUDITOR.value):
+            raise HTTPException(status_code=400, detail="Unsupported role.")
+        if target.id == admin.id and payload.role != UserRole.ADMIN.value:
+            raise HTTPException(status_code=400, detail="Administrators cannot demote their own account.")
+        target.role = payload.role
+    if payload.is_active is not None:
+        if target.id == admin.id and not payload.is_active:
+            raise HTTPException(status_code=400, detail="Administrators cannot deactivate their own account.")
+        target.is_active = payload.is_active
+    if payload.password is not None:
+        try:
+            validate_password_strength(payload.password)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        target.password_hash = hash_password(payload.password)
+
+    record_security_event(
+        db,
+        "UPDATE_USER",
+        username=admin.username,
+        role=admin.role,
+        client_ip=_client_ip(request),
+        detail=f"Updated account '{target.username}' (role={target.role}, active={target.is_active})",
+    )
+    db.commit()
+    db.refresh(target)
+    return UserRead.model_validate(target)
+
+
+@router.get("/security/events", response_model=list[SecurityEventRead])
+def list_security_events(
+    limit: int = Query(default=100, ge=1, le=500),
+    _admin: User = Depends(require_admin_only),
+    db: Session = Depends(get_db),
+) -> list[SecurityEventRead]:
+    rows = db.scalars(select(SecurityEvent).order_by(SecurityEvent.id.desc()).limit(limit)).all()
+    return [SecurityEventRead.model_validate(r) for r in rows]
+
+
+# ------------------------------------------------------------------
+# Core Pharmacy Dashboard & Invoice Operations (Protected by RBAC)
+# ------------------------------------------------------------------
+
+
 @router.get("/dashboard/stats", response_model=DashboardStats)
 def get_dashboard_stats(
     expiry_days: int = Query(default=90, ge=1, le=365),
+    _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DashboardStats:
     invoices_processed = db.scalar(select(func.count(Invoice.id))) or 0
@@ -186,6 +405,7 @@ async def upload_invoice(
     file: UploadFile = File(...),
     run_ocr: bool = Query(default=True),
     recover_uncertain: bool = Query(default=False),
+    current_user: User = Depends(require_operator_or_admin),
     db: Session = Depends(get_db),
 ) -> InvoiceDetail:
     content = await file.read()
@@ -208,19 +428,19 @@ async def upload_invoice(
             mime_type=mime_type,
             run_ocr=run_ocr,
             recover_uncertain=recover_uncertain,
-            actor="department_staff",
+            actor=current_user.username,
             audit_action="UPLOAD_INVOICE",
         )
     except IngestionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    return get_invoice_detail(invoice.id, db)
+    return get_invoice_detail(invoice.id, current_user, db)
 
 
 @router.post("/invoices/bulk-upload", response_model=BulkJobRead)
 async def bulk_upload_invoices(
     files: list[UploadFile] = File(...),
-    actor: str = Query(default="department_staff"),
+    current_user: User = Depends(require_operator_or_admin),
     db: Session = Depends(get_db),
 ) -> BulkJobRead:
     if not files:
@@ -230,12 +450,15 @@ async def bulk_upload_invoices(
         content = await f.read()
         payload.append((f.filename or "invoice", content, f.content_type))
 
-    job = bulk_queue_manager.enqueue_files(db, payload, actor=actor)
+    job = bulk_queue_manager.enqueue_files(db, payload, actor=current_user.username)
     return BulkJobRead.model_validate(job)
 
 
 @router.get("/bulk-jobs", response_model=list[BulkJobRead])
-def list_bulk_jobs(db: Session = Depends(get_db)) -> list[BulkJobRead]:
+def list_bulk_jobs(
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[BulkJobRead]:
     jobs = db.scalars(
         select(BulkJob).options(selectinload(BulkJob.items)).order_by(BulkJob.created_at.desc()).limit(25)
     ).all()
@@ -243,7 +466,11 @@ def list_bulk_jobs(db: Session = Depends(get_db)) -> list[BulkJobRead]:
 
 
 @router.get("/bulk-jobs/{job_id}", response_model=BulkJobRead)
-def get_bulk_job(job_id: int, db: Session = Depends(get_db)) -> BulkJobRead:
+def get_bulk_job(
+    job_id: int,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BulkJobRead:
     job = db.scalar(select(BulkJob).options(selectinload(BulkJob.items)).where(BulkJob.id == job_id))
     if job is None:
         raise HTTPException(status_code=404, detail="Bulk processing job not found.")
@@ -251,7 +478,11 @@ def get_bulk_job(job_id: int, db: Session = Depends(get_db)) -> BulkJobRead:
 
 
 @router.post("/bulk-jobs/{job_id}/cancel", response_model=BulkJobRead)
-def cancel_bulk_job(job_id: int, db: Session = Depends(get_db)) -> BulkJobRead:
+def cancel_bulk_job(
+    job_id: int,
+    _user: User = Depends(require_operator_or_admin),
+    db: Session = Depends(get_db),
+) -> BulkJobRead:
     job = bulk_queue_manager.cancel_job(db, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Bulk processing job not found.")
@@ -259,7 +490,11 @@ def cancel_bulk_job(job_id: int, db: Session = Depends(get_db)) -> BulkJobRead:
 
 
 @router.post("/bulk-jobs/{job_id}/retry-failed", response_model=BulkJobRead)
-def retry_bulk_job(job_id: int, db: Session = Depends(get_db)) -> BulkJobRead:
+def retry_bulk_job(
+    job_id: int,
+    _user: User = Depends(require_operator_or_admin),
+    db: Session = Depends(get_db),
+) -> BulkJobRead:
     job = bulk_queue_manager.retry_failed_items(db, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Bulk processing job not found.")
@@ -273,6 +508,7 @@ def list_invoices(
     supplier_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[InvoiceSummary]:
     stmt = select(Invoice).order_by(Invoice.created_at.desc())
@@ -298,7 +534,11 @@ def list_invoices(
 
 
 @router.get("/invoices/{invoice_id}", response_model=InvoiceDetail)
-def get_invoice_detail(invoice_id: int, db: Session = Depends(get_db)) -> InvoiceDetail:
+def get_invoice_detail(
+    invoice_id: int,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> InvoiceDetail:
     invoice = db.scalar(
         select(Invoice)
         .options(selectinload(Invoice.items), selectinload(Invoice.audit_logs))
@@ -313,7 +553,12 @@ def get_invoice_detail(invoice_id: int, db: Session = Depends(get_db)) -> Invoic
 
 
 @router.get("/invoices/{invoice_id}/pages/{page_num}")
-def get_invoice_page_image(invoice_id: int, page_num: int, db: Session = Depends(get_db)):
+def get_invoice_page_image(
+    invoice_id: int,
+    page_num: int,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     if page_num < 1:
         raise HTTPException(status_code=400, detail="Page number must be >= 1.")
     invoice = db.get(Invoice, invoice_id)
@@ -329,35 +574,38 @@ def get_invoice_page_image(invoice_id: int, page_num: int, db: Session = Depends
 def recover_invoice_fields_endpoint(
     invoice_id: int,
     conf_threshold: float = Query(default=0.85, ge=0.1, le=0.99),
-    actor: str = Query(default="department_staff"),
+    current_user: User = Depends(require_operator_or_admin),
     db: Session = Depends(get_db),
 ) -> SelectiveRecoveryResponse:
     invoice = db.scalar(select(Invoice).options(selectinload(Invoice.items)).where(Invoice.id == invoice_id))
     if invoice is None:
         raise HTTPException(status_code=404, detail="Invoice not found.")
-    return recover_uncertain_fields(db, invoice, actor=actor, conf_threshold=conf_threshold)
+    return recover_uncertain_fields(db, invoice, actor=current_user.username, conf_threshold=conf_threshold)
 
 
 @router.put("/invoices/{invoice_id}/draft", response_model=InvoiceDetail)
 def update_invoice_draft(
     invoice_id: int,
     payload: InvoiceDraftUpdate,
+    current_user: User = Depends(require_operator_or_admin),
     db: Session = Depends(get_db),
 ) -> InvoiceDetail:
     invoice = db.scalar(select(Invoice).options(selectinload(Invoice.items)).where(Invoice.id == invoice_id))
     if invoice is None:
         raise HTTPException(status_code=404, detail="Invoice not found.")
+    payload.actor = current_user.username
     try:
         save_invoice_draft(db, invoice, payload)
     except ApprovalError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return get_invoice_detail(invoice_id, db)
+    return get_invoice_detail(invoice_id, current_user, db)
 
 
 @router.post("/invoices/{invoice_id}/approve", response_model=InvoiceDetail)
 def approve_invoice_endpoint(
     invoice_id: int,
     payload: ApproveRequest | None = None,
+    current_user: User = Depends(require_operator_or_admin),
     db: Session = Depends(get_db),
 ) -> InvoiceDetail:
     invoice = db.scalar(select(Invoice).options(selectinload(Invoice.items)).where(Invoice.id == invoice_id))
@@ -367,35 +615,37 @@ def approve_invoice_endpoint(
         approve_invoice(
             db,
             invoice,
-            actor=payload.actor if payload else "department_staff",
+            actor=current_user.username,
             learn_template=payload.learn_template if payload else False,
             column_overrides=payload.column_overrides if payload else None,
         )
     except (ApprovalError, SupplierMemoryError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return get_invoice_detail(invoice_id, db)
+    return get_invoice_detail(invoice_id, current_user, db)
 
 
 @router.post("/invoices/{invoice_id}/reject", response_model=InvoiceDetail)
 def reject_invoice_endpoint(
     invoice_id: int,
     payload: RejectRequest,
+    current_user: User = Depends(require_operator_or_admin),
     db: Session = Depends(get_db),
 ) -> InvoiceDetail:
     invoice = db.get(Invoice, invoice_id)
     if invoice is None:
         raise HTTPException(status_code=404, detail="Invoice not found.")
     try:
-        reject_invoice(db, invoice, reason=payload.reason, actor=payload.actor)
+        reject_invoice(db, invoice, reason=payload.reason, actor=current_user.username)
     except ApprovalError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return get_invoice_detail(invoice_id, db)
+    return get_invoice_detail(invoice_id, current_user, db)
 
 
 @router.post("/invoices/{invoice_id}/learn-template", response_model=SupplierTemplateRead)
 def learn_supplier_template_endpoint(
     invoice_id: int,
     payload: LearnTemplateRequest | None = None,
+    current_user: User = Depends(require_operator_or_admin),
     db: Session = Depends(get_db),
 ) -> SupplierTemplateRead:
     invoice = db.scalar(select(Invoice).options(selectinload(Invoice.items)).where(Invoice.id == invoice_id))
@@ -406,7 +656,7 @@ def learn_supplier_template_endpoint(
         tpl = learn_template_from_invoice(
             db,
             invoice,
-            actor=req.actor,
+            actor=current_user.username,
             explicit_overrides=req.column_overrides,
             date_order=req.date_order,
             default_rate_type=req.default_rate_type,
@@ -421,6 +671,7 @@ def learn_supplier_template_endpoint(
 @router.get("/supplier-templates", response_model=list[SupplierTemplateRead])
 def list_supplier_templates(
     active_only: bool = Query(default=False),
+    _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[SupplierTemplateRead]:
     stmt = select(SupplierTemplateModel).order_by(
@@ -436,6 +687,7 @@ def list_supplier_templates(
 def update_supplier_template(
     template_id: int,
     payload: SupplierTemplateUpdate,
+    _admin: User = Depends(require_admin_only),
     db: Session = Depends(get_db),
 ) -> SupplierTemplateRead:
     tpl = db.get(SupplierTemplateModel, template_id)
@@ -460,7 +712,11 @@ def update_supplier_template(
 
 
 @router.post("/supplier-templates/{template_id}/reset", response_model=SupplierTemplateRead)
-def reset_supplier_template_endpoint(template_id: int, db: Session = Depends(get_db)) -> SupplierTemplateRead:
+def reset_supplier_template_endpoint(
+    template_id: int,
+    _admin: User = Depends(require_admin_only),
+    db: Session = Depends(get_db),
+) -> SupplierTemplateRead:
     try:
         tpl = reset_supplier_template(db, template_id)
     except SupplierMemoryError as exc:
@@ -469,7 +725,11 @@ def reset_supplier_template_endpoint(template_id: int, db: Session = Depends(get
 
 
 @router.delete("/supplier-templates/{template_id}")
-def delete_supplier_template(template_id: int, db: Session = Depends(get_db)) -> dict[str, str]:
+def delete_supplier_template(
+    template_id: int,
+    _admin: User = Depends(require_admin_only),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
     tpl = db.get(SupplierTemplateModel, template_id)
     if tpl is None:
         raise HTTPException(status_code=404, detail="Supplier template not found.")
@@ -483,6 +743,7 @@ def list_inventory(
     search: str | None = None,
     expiry_status: str | None = None,
     expiry_days: int = Query(default=90, ge=1, le=365),
+    _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[InventoryItemRead]:
     stmt = select(InventoryItem).order_by(InventoryItem.product_name.asc())
@@ -531,13 +792,18 @@ def suggest_product_master_endpoint(
     q: str = Query(default="", min_length=1),
     pack_size: str | None = Query(default=None),
     limit: int = Query(default=5, ge=1, le=20),
+    _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ProductSuggestion]:
     return suggest_products(db, query=q, pack_size=pack_size, limit=limit)
 
 
 @router.get("/products", response_model=list[ProductMasterRead])
-def list_products(search: str | None = None, db: Session = Depends(get_db)) -> list[ProductMasterRead]:
+def list_products(
+    search: str | None = None,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProductMasterRead]:
     stmt = select(ProductMaster).order_by(ProductMaster.canonical_name.asc())
     if search:
         like = f"%{search.strip()}%"
@@ -554,7 +820,11 @@ def list_products(search: str | None = None, db: Session = Depends(get_db)) -> l
 
 
 @router.post("/products", response_model=ProductMasterRead)
-def create_product(payload: ProductMasterCreate, db: Session = Depends(get_db)) -> ProductMasterRead:
+def create_product(
+    payload: ProductMasterCreate,
+    _user: User = Depends(require_operator_or_admin),
+    db: Session = Depends(get_db),
+) -> ProductMasterRead:
     prod = ProductMaster(
         canonical_name=payload.canonical_name.strip(),
         manufacturer=payload.manufacturer.strip() if payload.manufacturer else None,
@@ -577,7 +847,10 @@ def create_product(payload: ProductMasterCreate, db: Session = Depends(get_db)) 
 
 @router.put("/products/{product_id}", response_model=ProductMasterRead)
 def update_product(
-    product_id: int, payload: ProductMasterUpdate, db: Session = Depends(get_db)
+    product_id: int,
+    payload: ProductMasterUpdate,
+    _user: User = Depends(require_operator_or_admin),
+    db: Session = Depends(get_db),
 ) -> ProductMasterRead:
     prod = db.get(ProductMaster, product_id)
     if prod is None:
@@ -605,7 +878,11 @@ def update_product(
 
 
 @router.delete("/products/{product_id}")
-def delete_product(product_id: int, db: Session = Depends(get_db)) -> dict[str, str]:
+def delete_product(
+    product_id: int,
+    _admin: User = Depends(require_admin_only),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
     prod = db.get(ProductMaster, product_id)
     if prod is None:
         raise HTTPException(status_code=404, detail="Product master entry not found.")
@@ -615,7 +892,11 @@ def delete_product(product_id: int, db: Session = Depends(get_db)) -> dict[str, 
 
 
 @router.get("/suppliers", response_model=list[SupplierRead])
-def list_suppliers(search: str | None = None, db: Session = Depends(get_db)) -> list[SupplierRead]:
+def list_suppliers(
+    search: str | None = None,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[SupplierRead]:
     stmt = select(Supplier).order_by(Supplier.name.asc())
     if search:
         like = f"%{search.strip()}%"
@@ -655,6 +936,7 @@ def export_excel(
     search: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     data = generate_excel_report(db, status=status, search=search, date_from=date_from, date_to=date_to)
@@ -671,6 +953,7 @@ def export_csv(
     search: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     data = generate_csv_report(db, status=status, search=search, date_from=date_from, date_to=date_to)
@@ -682,7 +965,10 @@ def export_csv(
 
 
 @router.get("/system/safety-status", response_model=SystemSafetyStatus)
-def get_safety_status(db: Session = Depends(get_db)) -> SystemSafetyStatus:
+def get_safety_status(
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SystemSafetyStatus:
     try:
         db_path = get_active_sqlite_path()
         db_size = db_path.stat().st_size if db_path.exists() else 0
@@ -706,21 +992,34 @@ def get_safety_status(db: Session = Depends(get_db)) -> SystemSafetyStatus:
         local_only_enforced=True,
         cors_origins=list(settings.cors_origins),
         security_checklist=[
+            "Role-Based Access Control enforced server-side (ADMIN, OPERATOR, AUDITOR)",
+            "PBKDF2-HMAC-SHA256 password hashing, login rate limiting & expiring HttpOnly sessions",
             "100% local CPU PaddleOCR & pdfplumber inference (zero external uploads)",
-            "Mandatory human verification: auto-approval disabled on all ingestion paths",
-            "Decimal financial math and transactional duplicate-safe inventory posting",
-            "SQLite WAL persistence with integrity-checked snapshot backup & restore",
-            "Place behind hospital reverse proxy (TLS + department auth) before LAN exposure",
+            "Mandatory human verification: serialized transactional approvals & Decimal reconciliation",
+            "SQLite WAL persistence with ADMIN-only integrity-checked snapshot backup & restore",
         ],
     )
 
 
 @router.get("/system/backup")
-def download_sqlite_backup():
+def download_sqlite_backup(
+    request: Request,
+    admin: User = Depends(require_admin_only),
+    db: Session = Depends(get_db),
+):
     try:
         data, filename = create_sqlite_backup(save_copy=True)
     except BackupError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    record_security_event(
+        db,
+        "BACKUP_DB",
+        username=admin.username,
+        role=admin.role,
+        client_ip=_client_ip(request),
+        detail=f"Created backup {filename} ({len(data)} bytes)",
+    )
+    db.commit()
     return Response(
         content=data,
         media_type="application/octet-stream",
@@ -729,17 +1028,39 @@ def download_sqlite_backup():
 
 
 @router.post("/system/restore", response_model=RestoreResponse)
-async def restore_sqlite_backup_endpoint(file: UploadFile = File(...)) -> RestoreResponse:
+async def restore_sqlite_backup_endpoint(
+    request: Request,
+    file: UploadFile = File(...),
+    admin: User = Depends(require_admin_only),
+    db: Session = Depends(get_db),
+) -> RestoreResponse:
     content = await file.read()
     try:
         result = restore_sqlite_backup(content)
     except BackupError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    record_security_event(
+        db,
+        "RESTORE_DB",
+        username=admin.username,
+        role=admin.role,
+        client_ip=_client_ip(request),
+        detail=f"Restored DB snapshot (pre-restore: {result.get('pre_restore_backup')})",
+    )
+    db.commit()
     return RestoreResponse(**result)
 
 
+@router.get("/evaluation/real-world")
+def get_real_world_evaluation(
+    _user: User = Depends(get_current_user),
+):
+    """Run/report local held-out real-world evaluation if external dataset exists (never fabricates metrics)."""
+    return evaluate_ground_truth_dataset()
+
+
 @router.get("/benchmark")
-def get_benchmark_results():
+def get_benchmark_results(_user: User = Depends(get_current_user)):
     """Return actual measured parser/OCR benchmark metrics (never fabricated)."""
     bench_path = Path(__file__).resolve().parents[2] / "tests" / "artifacts" / "parser_benchmark.json"
     if not bench_path.exists():

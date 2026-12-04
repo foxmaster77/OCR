@@ -11,10 +11,12 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core import config, database
 from app.main import app
+from app.services.auth_service import login_rate_limiter
 from tests.benchmark_parser import _build_eval_layouts
 
 
 def _reset_test_env(tmp_path: Path, monkeypatch):
+    login_rate_limiter.reset_all()
     test_db = tmp_path / "test_parser.db"
     monkeypatch.setattr(config.settings, "database_url", f"sqlite:///{test_db.as_posix()}")
     monkeypatch.setattr(config.settings, "upload_dir", tmp_path / "uploads")
@@ -34,6 +36,10 @@ def test_parser_missing_fields_never_fabricated_and_requires_review(tmp_path: Pa
     l6 = layouts["L06_missing_fields"]
 
     with TestClient(app) as client:
+        assert client.post(
+            "/api/auth/setup",
+            json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+        ).status_code == 200
         res = client.post(
             "/api/invoices/upload?run_ocr=true",
             files={"file": (l6.filename, l6.content, l6.mime_type)},
@@ -55,6 +61,10 @@ def test_ambiguous_batch_chars_flagged_without_silent_mutation(tmp_path: Path, m
     l7 = layouts["L07_ambiguous_batches"]
 
     with TestClient(app) as client:
+        assert client.post(
+            "/api/auth/setup",
+            json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+        ).status_code == 200
         res = client.post(
             "/api/invoices/upload?run_ocr=true",
             files={"file": (l7.filename, l7.content, l7.mime_type)},
@@ -74,6 +84,10 @@ def test_multiline_reconstruction_and_indian_currency_decimal(tmp_path: Path, mo
     l9 = layouts["L09_indian_currency_roundoff"]
 
     with TestClient(app) as client:
+        assert client.post(
+            "/api/auth/setup",
+            json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+        ).status_code == 200
         r4 = client.post("/api/invoices/upload?run_ocr=true", files={"file": (l4.filename, l4.content, l4.mime_type)})
         assert r4.status_code == 200
         d4 = r4.json()

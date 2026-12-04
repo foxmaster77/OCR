@@ -1,17 +1,20 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, FlaskConical, ShieldAlert } from "lucide-react";
 import { api } from "../api/client";
-import type { BenchmarkReport } from "../types/api";
+import type { BenchmarkReport, RealWorldEvalReport } from "../types/api";
 
 export function ResearchLabPage() {
   const [report, setReport] = useState<BenchmarkReport | null>(null);
+  const [realEval, setRealEval] = useState<RealWorldEvalReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void api
-      .getBenchmark()
-      .then(setReport)
+    void Promise.all([api.getBenchmark(), api.getRealWorldEvaluation().catch(() => null)])
+      .then(([bench, rw]) => {
+        setReport(bench);
+        setRealEval(rw);
+      })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load benchmark"))
       .finally(() => setLoading(false));
   }, []);
@@ -40,6 +43,38 @@ export function ResearchLabPage() {
       </div>
 
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}</div>}
+
+      {realEval && (
+        <div
+          className={`rounded-2xl border p-5 text-xs ${
+            realEval.real_world_status === "EVALUATED"
+              ? "border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20"
+              : "border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/20"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold uppercase tracking-wide text-navy-900 dark:text-white">
+              Real-World Held-Out Evaluation: {realEval.real_world_status}
+            </span>
+            <span className="font-mono text-[11px] text-slate-500">
+              {realEval.held_out_samples} held-out · {realEval.train_samples_skipped} template-train
+            </span>
+          </div>
+          {realEval.real_world_status === "PENDING_REAL_INVOICES" ? (
+            <p className="mt-1.5 text-amber-900 dark:text-amber-200">
+              {realEval.message} Synthetic benchmarks below do not represent real-world hospital invoice accuracy.
+            </p>
+          ) : (
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <div>CER: <strong>{realEval.avg_cer ?? "—"}</strong></div>
+              <div>WER: <strong>{realEval.avg_wer ?? "—"}</strong></div>
+              <div>Critical Acc: <strong>{realEval.critical_field_accuracy_pct}%</strong></div>
+              <div>Missing Rate: <strong>{realEval.missing_field_rate_pct}%</strong></div>
+              <div>Avg Time: <strong>{realEval.avg_duration_ms} ms</strong></div>
+            </div>
+          )}
+        </div>
+      )}
 
       {loading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400 dark:border-slate-800 dark:bg-slate-900">

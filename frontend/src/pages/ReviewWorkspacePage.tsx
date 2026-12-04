@@ -29,6 +29,7 @@ import type {
   InvoiceSummary,
   ProductSuggestion,
   RecoveryCandidate,
+  UserRole,
   ValidationWarning,
 } from "../types/api";
 
@@ -56,7 +57,7 @@ function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
-export function ReviewWorkspacePage() {
+export function ReviewWorkspacePage({ userRole = "OPERATOR" }: { userRole?: UserRole }) {
   const { id } = useParams();
   const navigate = useNavigate();
 
@@ -85,6 +86,8 @@ export function ReviewWorkspacePage() {
   const [learnTemplateOnApprove, setLearnTemplateOnApprove] = useState(false);
   const [activeRowIdx, setActiveRowIdx] = useState<number | null>(null);
   const [productSuggestions, setProductSuggestions] = useState<ProductSuggestion[]>([]);
+  const [itemPage, setItemPage] = useState(1);
+  const ITEMS_PER_PAGE = 50;
 
   const loadQueueAndInvoice = async (targetId?: number) => {
     setLoading(true);
@@ -107,6 +110,7 @@ export function ReviewWorkspacePage() {
       const detail = await api.getInvoice(chosenId);
       setInvoice(detail);
       setPageNum(1);
+      setItemPage(1);
       setActiveHighlight(null);
       setRecoveryCandidates([]);
       setActiveRowIdx(null);
@@ -174,7 +178,20 @@ export function ReviewWorkspacePage() {
     [invoice?.header_evidence_json]
   );
 
-  const isLocked = invoice?.status === "APPROVED";
+  const isLocked = invoice?.status === "APPROVED" || userRole === "AUDITOR";
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (!isLocked && invoice && draft && !saving) {
+          void handleSaveDraft();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isLocked, invoice, draft, saving]);
 
   const focusHeaderEvidence = (field: string, label: string) => {
     const ev = headerEvidence[field];
@@ -533,22 +550,29 @@ export function ReviewWorkspacePage() {
             </>
           )}
 
-          {isLocked && (
+          {invoice.status === "APPROVED" && (
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleLearnTemplate()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:bg-slate-800 dark:text-emerald-300"
-              >
-                <Brain className="h-3.5 w-3.5" />
-                Learn supplier layout
-              </button>
+              {userRole !== "AUDITOR" && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleLearnTemplate()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:bg-slate-800 dark:text-emerald-300"
+                >
+                  <Brain className="h-3.5 w-3.5" />
+                  Learn supplier layout
+                </button>
+              )}
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
                 <CheckCircle2 className="h-4 w-4" />
                 Approved · {invoice.transactions_count} Stock Tx Posted
               </span>
             </div>
+          )}
+          {invoice.status !== "APPROVED" && userRole === "AUDITOR" && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              Auditor Mode · Read-Only Inspection
+            </span>
           )}
         </div>
       </div>
@@ -908,7 +932,10 @@ export function ReviewWorkspacePage() {
                       </td>
                     </tr>
                   ) : (
-                    draft.items.map((item, idx) => {
+                    draft.items
+                      .slice((itemPage - 1) * ITEMS_PER_PAGE, itemPage * ITEMS_PER_PAGE)
+                      .map((item, pageOffset) => {
+                      const idx = (itemPage - 1) * ITEMS_PER_PAGE + pageOffset;
                       const origItem = invoice.items[idx];
                       const ev = parseJsonSafe<{
                         confidence_breakdown?: { ambiguous_batch_chars?: string[]; ocr_confidence?: number };
@@ -1079,6 +1106,33 @@ export function ReviewWorkspacePage() {
                 </tbody>
               </table>
             </div>
+
+            {draft.items.length > ITEMS_PER_PAGE && (
+              <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs dark:border-slate-800">
+                <span className="text-slate-500">
+                  Showing rows {(itemPage - 1) * ITEMS_PER_PAGE + 1}–
+                  {Math.min(itemPage * ITEMS_PER_PAGE, draft.items.length)} of {draft.items.length}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={itemPage <= 1}
+                    onClick={() => setItemPage((p) => Math.max(1, p - 1))}
+                    className="rounded border border-slate-200 px-2.5 py-1 disabled:opacity-40 dark:border-slate-700"
+                  >
+                    Prev rows
+                  </button>
+                  <button
+                    type="button"
+                    disabled={itemPage * ITEMS_PER_PAGE >= draft.items.length}
+                    onClick={() => setItemPage((p) => p + 1)}
+                    className="rounded border border-slate-200 px-2.5 py-1 disabled:opacity-40 dark:border-slate-700"
+                  >
+                    Next rows
+                  </button>
+                </div>
+              </div>
+            )}
 
             {!isLocked && activeRowIdx !== null && productSuggestions.length > 0 && (
               <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-xs dark:border-emerald-900 dark:bg-emerald-950/20">

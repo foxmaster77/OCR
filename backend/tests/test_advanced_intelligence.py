@@ -17,10 +17,12 @@ if str(BACKEND_DIR) not in sys.path:
 from app.core import config, database
 from app.main import app
 from app.models.entities import ProductMaster
+from app.services.auth_service import login_rate_limiter
 from app.services.product_master_service import has_strength_or_pack_conflict
 
 
 def _reset_test_env(tmp_path: Path, monkeypatch):
+    login_rate_limiter.reset_all()
     test_db = tmp_path / "adv_test.db"
     monkeypatch.setattr(config.settings, "database_url", f"sqlite:///{test_db.as_posix()}")
     monkeypatch.setattr(config.settings, "upload_dir", tmp_path / "uploads")
@@ -104,6 +106,10 @@ def test_adaptive_supplier_memory_safety_and_learning(tmp_path: Path, monkeypatc
     eng = _reset_test_env(tmp_path, monkeypatch)
     try:
         with TestClient(app) as client:
+            assert client.post(
+                "/api/auth/setup",
+                json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+            ).status_code == 200
             # 1. Baseline upload with unusual headers ('LotRef', 'Units', 'UnitCost')
             up1 = client.post(
                 "/api/invoices/upload?run_ocr=true",
@@ -196,6 +202,10 @@ def test_selective_ocr_recovery_preserves_original_and_flags(tmp_path: Path, mon
     eng = _reset_test_env(tmp_path, monkeypatch)
     try:
         with TestClient(app) as client:
+            assert client.post(
+                "/api/auth/setup",
+                json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+            ).status_code == 200
             up = client.post(
                 "/api/invoices/upload?run_ocr=true",
                 files={"file": ("low_contrast.png", _make_low_contrast_raster(), "image/png")},
@@ -231,6 +241,10 @@ def test_product_master_suggestions_and_strength_pack_guard(tmp_path: Path, monk
         assert has_strength_or_pack_conflict("Amoxicilin 500mg", "10x10", p_500) is False
 
         with TestClient(app) as client:
+            assert client.post(
+                "/api/auth/setup",
+                json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+            ).status_code == 200
             r1 = client.post(
                 "/api/products",
                 json={"canonical_name": "Amoxicillin 500mg Cap", "strength": "500mg", "default_pack_size": "10x10", "hsn_code": "3004"},
@@ -253,6 +267,10 @@ def test_bulk_queue_sequential_processing_cancellation_and_retry(tmp_path: Path,
     eng = _reset_test_env(tmp_path, monkeypatch)
     try:
         with TestClient(app) as client:
+            assert client.post(
+                "/api/auth/setup",
+                json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+            ).status_code == 200
             res = client.post(
                 "/api/invoices/bulk-upload",
                 files=[
@@ -293,6 +311,10 @@ def test_expiry_thresholds_and_backup_restore_roundtrip(tmp_path: Path, monkeypa
     eng = _reset_test_env(tmp_path, monkeypatch)
     try:
         with TestClient(app) as client:
+            assert client.post(
+                "/api/auth/setup",
+                json={"username": "admin_test", "full_name": "Admin", "password": "Password123"},
+            ).status_code == 200
             today = date.today()
             exp_expired = (today - timedelta(days=20)).isoformat()
             exp_20 = (today + timedelta(days=20)).isoformat()

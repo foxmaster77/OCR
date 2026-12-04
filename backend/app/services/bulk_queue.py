@@ -137,6 +137,42 @@ class BulkQueueManager:
 
         return job
 
+    def recover_incomplete_jobs(self) -> int:
+        """
+        Reset any RUNNING/QUEUED bulk jobs left incomplete by an unclean shutdown or restart
+        and re-enqueue them cleanly on the sequential CPU worker.
+        """
+        db = database.SessionLocal()
+        recovered = 0
+        try:
+            incomplete = db.scalars(
+                select(BulkJob)
+                .options(selectinload(BulkJob.items))
+                .where(BulkJob.status.in_(["QUEUED", "RUNNING"]), BulkJob.cancel_requested.is_(False))
+                .order_by(BulkJob.id.asc())
+            ).all()
+            for job in incomplete:
+                has_pending = False
+                for item in job.items:
+                    if item.status == "PROCESSING":
+                        item.status = "QUEUED"
+                    if item.status == "QUEUED":
+                        has_pending = True
+                if has_pending:
+                    job.status = "QUEUED"
+                    db.commit()
+                    self._job_queue.put(job.id)
+                    recovered += 1
+                else:
+                    job.status = "COMPLETED"
+                    job.completed_at = datetime.now(timezone.utc)
+                    db.commit()
+            if recovered > 0:
+                self._ensure_worker()
+        finally:
+            db.close()
+        return recovered
+
     def _run_loop(self) -> None:
         while True:
             job_id = self._job_queue.get()

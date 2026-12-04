@@ -109,11 +109,14 @@ def rotate_image_file_90(image_path: Path, clockwise_deg: int) -> tuple[int, int
     return rotated.shape[1], rotated.shape[0]
 
 
-def preprocess_for_ocr(image_path: Path, profile: str = "standard", max_side: int = 2200) -> PreprocessResult:
+def preprocess_for_ocr(image_path: Path, profile: str = "standard", max_side: int | None = None) -> PreprocessResult:
     """
     Prepare an invoice image for OCR without destroying thin characters.
     Tracks exact scale and inverse-affine transforms so OCR boxes map 1:1 to source preview coordinates.
     """
+    from app.core.config import settings
+
+    effective_max_side = max_side if max_side is not None else settings.max_preprocess_side
     img = cv2.imread(str(image_path))
     if img is None:
         raise ValueError(f"Could not read image at {image_path}")
@@ -126,8 +129,8 @@ def preprocess_for_ocr(image_path: Path, profile: str = "standard", max_side: in
     scale = 1.0
     if longest < 1200:
         scale = 1400.0 / longest
-    elif longest > max_side:
-        scale = max_side / longest
+    elif longest > effective_max_side:
+        scale = effective_max_side / longest
 
     if abs(scale - 1.0) > 1e-3:
         new_w = max(1, int(round(orig_w * scale)))

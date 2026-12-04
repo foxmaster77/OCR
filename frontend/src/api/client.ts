@@ -1,4 +1,6 @@
 import type {
+  AuthStatusResponse,
+  AuthTokenResponse,
   BenchmarkReport,
   BulkJobRecord,
   DashboardStats,
@@ -9,15 +11,19 @@ import type {
   InvoiceSummary,
   ProductMasterRecord,
   ProductSuggestion,
+  RealWorldEvalReport,
   RestoreResponse,
+  SecurityEventRecord,
   SelectiveRecoveryResponse,
   SupplierRecord,
   SupplierTemplateRecord,
   SystemSafetyStatus,
+  UserRecord,
+  UserRole,
 } from "../types/api";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  const res = await fetch(path, { credentials: "same-origin", ...init });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(err.detail || `Request failed (${res.status})`);
@@ -38,6 +44,35 @@ function qs(params: Record<string, string | number | undefined>): string {
 
 export const api = {
   health: () => request<HealthStatus>("/api/health"),
+  authStatus: () => request<AuthStatusResponse>("/api/auth/status"),
+  setupAdmin: (payload: { username: string; full_name: string; password: string }) =>
+    request<AuthTokenResponse>("/api/auth/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  login: (payload: { username: string; password: string }) =>
+    request<AuthTokenResponse>("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  logout: () => request<{ status: string }>("/api/auth/logout", { method: "POST" }),
+  listUsers: () => request<UserRecord[]>("/api/users"),
+  createUser: (payload: { username: string; full_name: string; role: UserRole; password: string }) =>
+    request<UserRecord>("/api/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  updateUser: (id: number, payload: { full_name?: string; role?: UserRole; is_active?: boolean; password?: string }) =>
+    request<UserRecord>(`/api/users/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  listSecurityEvents: (limit = 100) => request<SecurityEventRecord[]>(`/api/security/events${qs({ limit })}`),
+  getRealWorldEvaluation: () => request<RealWorldEvalReport>("/api/evaluation/real-world"),
   dashboardStats: (expiryDays = 90) =>
     request<DashboardStats>(`/api/dashboard/stats${qs({ expiry_days: expiryDays })}`),
   listInvoices: (filters?: { status?: string; search?: string; date_from?: string; date_to?: string }) =>

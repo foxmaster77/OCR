@@ -342,3 +342,64 @@ class RestoreResponse(BaseModel):
     invoices_count: int
     inventory_count: int
     audit_logs_count: int
+
+
+class UserRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    full_name: str
+    role: str
+    is_active: bool
+    created_at: datetime
+    last_login_at: datetime | None = None
+
+
+class AuthStatusResponse(BaseModel):
+    setup_required: bool
+    authenticated: bool
+    user: UserRead | None = None
+
+
+class SetupAdminRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    full_name: str = Field(min_length=2, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class AuthTokenResponse(BaseModel):
+    user: UserRead
+    access_token: str
+    expires_at: datetime
+
+
+class UserCreateRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    full_name: str = Field(min_length=2, max_length=128)
+    role: str
+    password: str = Field(min_length=8, max_length=128)
+
+
+class UserUpdateRequest(BaseModel):
+    full_name: str | None = None
+    role: str | None = None
+    is_active: bool | None = None
+    password: str | None = None
+
+
+class SecurityEventRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    event_type: str
+    username: str | None = None
+    role: str | None = None
+    client_ip: str | None = None
+    detail: str | None = None
+    created_at: datetime

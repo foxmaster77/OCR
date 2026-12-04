@@ -1,8 +1,10 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 import json
+import threading
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.entities import (
@@ -17,6 +19,8 @@ from app.models.entities import (
 from app.schemas.invoice import InvoiceDraftUpdate
 from app.services.supplier_memory import learn_template_from_invoice
 from app.services.validator import validate_invoice
+
+_APPROVAL_LOCK = threading.Lock()
 
 
 class ApprovalError(ValueError):
@@ -138,98 +142,106 @@ def approve_invoice(
     learn_template: bool = False,
     column_overrides: dict[str, str] | None = None,
 ) -> Invoice:
-    """Explicit, transactional, and idempotent invoice approval."""
-    if invoice.status == InvoiceStatus.APPROVED.value:
+    """Explicit, serialized, transactional, and idempotent invoice approval."""
+    with _APPROVAL_LOCK:
+        # Refresh latest committed state inside lock to defeat concurrent race conditions
+        db.expire(invoice)
+        invoice = db.get(Invoice, invoice.id) or invoice
+        if invoice.status == InvoiceStatus.APPROVED.value:
+            if learn_template:
+                learn_template_from_invoice(db, invoice, actor=actor, explicit_overrides=column_overrides)
+            return invoice
+        if invoice.status == InvoiceStatus.REJECTED.value:
+            raise ApprovalError("Rejected invoice must be moved back to draft before approval.")
+        if not invoice.items:
+            raise ApprovalError("Cannot approve an invoice without at least one verified line item.")
+
+        warnings = validate_invoice(db, invoice)
+        errors = [w for w in warnings if w.severity == "error"]
+        if errors:
+            raise ApprovalError(f"Cannot approve invoice with unresolved errors: {errors[0].message}")
+
+        supplier = _get_or_create_supplier(db, invoice)
+        if supplier:
+            invoice.supplier_id = supplier.id
+
+        for item in invoice.items:
+            existing_tx = db.scalar(
+                select(InventoryTransaction).where(
+                    InventoryTransaction.invoice_id == invoice.id,
+                    InventoryTransaction.invoice_item_id == item.id,
+                )
+            )
+            if existing_tx is not None:
+                continue
+
+            pack_key = (item.pack_size or "").strip()
+            inv_item = db.scalar(
+                select(InventoryItem).where(
+                    InventoryItem.product_name == item.product_name,
+                    InventoryItem.batch_number == item.batch_number,
+                    InventoryItem.pack_size == pack_key,
+                )
+            )
+            qty_delta = Decimal(item.quantity or 0)
+            free_delta = Decimal(item.free_quantity or 0)
+
+            if inv_item is None:
+                inv_item = InventoryItem(
+                    product_name=item.product_name or "",
+                    manufacturer=item.manufacturer,
+                    hsn_code=item.hsn_code,
+                    batch_number=item.batch_number or "",
+                    expiry_date=item.expiry_date,
+                    expiry_precision=item.expiry_precision,
+                    pack_size=pack_key,
+                    quantity_on_hand=qty_delta,
+                    free_quantity_on_hand=free_delta,
+                    mrp=item.mrp,
+                    last_purchase_rate=item.purchase_rate,
+                    supplier_id=invoice.supplier_id,
+                )
+                db.add(inv_item)
+                db.flush()
+            else:
+                inv_item.quantity_on_hand = Decimal(inv_item.quantity_on_hand) + qty_delta
+                inv_item.free_quantity_on_hand = Decimal(inv_item.free_quantity_on_hand) + free_delta
+                if item.mrp is not None:
+                    inv_item.mrp = item.mrp
+                if item.purchase_rate is not None:
+                    inv_item.last_purchase_rate = item.purchase_rate
+                if invoice.supplier_id is not None:
+                    inv_item.supplier_id = invoice.supplier_id
+
+            db.add(
+                InventoryTransaction(
+                    invoice_id=invoice.id,
+                    invoice_item_id=item.id,
+                    inventory_item_id=inv_item.id,
+                    transaction_type="PURCHASE_IN",
+                    quantity_delta=qty_delta,
+                    free_quantity_delta=free_delta,
+                    unit_rate=item.purchase_rate,
+                )
+            )
+            item.needs_review = False
+
+        old_status = invoice.status
+        invoice.status = InvoiceStatus.APPROVED.value
+        invoice.approved_at = datetime.now(timezone.utc)
+        invoice.validation_warnings_json = json.dumps([w.model_dump() for w in warnings])
+        _record_audit(db, invoice.id, "APPROVE_INVOICE", "status", old_status, invoice.status, actor)
+
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            raise ApprovalError("Concurrent inventory transaction conflict; changes rolled back safely.") from exc
+        db.refresh(invoice)
         if learn_template:
             learn_template_from_invoice(db, invoice, actor=actor, explicit_overrides=column_overrides)
+            db.refresh(invoice)
         return invoice
-    if invoice.status == InvoiceStatus.REJECTED.value:
-        raise ApprovalError("Rejected invoice must be moved back to draft before approval.")
-    if not invoice.items:
-        raise ApprovalError("Cannot approve an invoice without at least one verified line item.")
-
-    warnings = validate_invoice(db, invoice)
-    errors = [w for w in warnings if w.severity == "error"]
-    if errors:
-        raise ApprovalError(f"Cannot approve invoice with unresolved errors: {errors[0].message}")
-
-    supplier = _get_or_create_supplier(db, invoice)
-    if supplier:
-        invoice.supplier_id = supplier.id
-
-    for item in invoice.items:
-        existing_tx = db.scalar(
-            select(InventoryTransaction).where(
-                InventoryTransaction.invoice_id == invoice.id,
-                InventoryTransaction.invoice_item_id == item.id,
-            )
-        )
-        if existing_tx is not None:
-            continue
-
-        pack_key = (item.pack_size or "").strip()
-        inv_item = db.scalar(
-            select(InventoryItem).where(
-                InventoryItem.product_name == item.product_name,
-                InventoryItem.batch_number == item.batch_number,
-                InventoryItem.pack_size == pack_key,
-            )
-        )
-        qty_delta = Decimal(item.quantity or 0)
-        free_delta = Decimal(item.free_quantity or 0)
-
-        if inv_item is None:
-            inv_item = InventoryItem(
-                product_name=item.product_name or "",
-                manufacturer=item.manufacturer,
-                hsn_code=item.hsn_code,
-                batch_number=item.batch_number or "",
-                expiry_date=item.expiry_date,
-                expiry_precision=item.expiry_precision,
-                pack_size=pack_key,
-                quantity_on_hand=qty_delta,
-                free_quantity_on_hand=free_delta,
-                mrp=item.mrp,
-                last_purchase_rate=item.purchase_rate,
-                supplier_id=invoice.supplier_id,
-            )
-            db.add(inv_item)
-            db.flush()
-        else:
-            inv_item.quantity_on_hand = Decimal(inv_item.quantity_on_hand) + qty_delta
-            inv_item.free_quantity_on_hand = Decimal(inv_item.free_quantity_on_hand) + free_delta
-            if item.mrp is not None:
-                inv_item.mrp = item.mrp
-            if item.purchase_rate is not None:
-                inv_item.last_purchase_rate = item.purchase_rate
-            if invoice.supplier_id is not None:
-                inv_item.supplier_id = invoice.supplier_id
-
-        db.add(
-            InventoryTransaction(
-                invoice_id=invoice.id,
-                invoice_item_id=item.id,
-                inventory_item_id=inv_item.id,
-                transaction_type="PURCHASE_IN",
-                quantity_delta=qty_delta,
-                free_quantity_delta=free_delta,
-                unit_rate=item.purchase_rate,
-            )
-        )
-        item.needs_review = False
-
-    old_status = invoice.status
-    invoice.status = InvoiceStatus.APPROVED.value
-    invoice.approved_at = datetime.now(timezone.utc)
-    invoice.validation_warnings_json = json.dumps([w.model_dump() for w in warnings])
-    _record_audit(db, invoice.id, "APPROVE_INVOICE", "status", old_status, invoice.status, actor)
-
-    db.commit()
-    db.refresh(invoice)
-    if learn_template:
-        learn_template_from_invoice(db, invoice, actor=actor, explicit_overrides=column_overrides)
-        db.refresh(invoice)
-    return invoice
 
 
 def reject_invoice(db: Session, invoice: Invoice, reason: str, actor: str = "department_staff") -> Invoice:

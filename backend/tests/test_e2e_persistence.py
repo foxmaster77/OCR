@@ -125,6 +125,13 @@ def test_live_e2e_workflow_and_restart_persistence(tmp_path: Path):
 
     proc, client = _start_server(db_path, up_dir, pr_dir, port)
     try:
+        # 0. Setup administrator session on fresh server
+        setup = client.post(
+            "/api/auth/setup",
+            json={"username": "e2e_admin", "full_name": "E2E Admin", "password": "Password123"},
+        )
+        assert setup.status_code == 200, setup.text
+
         # 1. Native PDF upload
         r_nat = client.post("/api/invoices/upload?run_ocr=true", files={"file": ("native.pdf", make_native_pdf(), "application/pdf")})
         assert r_nat.status_code == 200, r_nat.text
@@ -223,9 +230,11 @@ def test_live_e2e_workflow_and_restart_persistence(tmp_path: Path):
         proc.terminate()
         proc.wait(timeout=10)
 
-    # 11. Restart server on same SQLite DB and verify persistence!
+    # 11. Restart server on same SQLite DB and verify persistence + login!
     proc2, client2 = _start_server(db_path, up_dir, pr_dir, port + 1)
     try:
+        login = client2.post("/api/auth/login", json={"username": "e2e_admin", "password": "Password123"})
+        assert login.status_code == 200, login.text
         stats = client2.get("/api/dashboard/stats").json()
         assert stats["invoices_processed"] == 4
         assert stats["inventory_records"] == 1

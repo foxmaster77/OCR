@@ -13,11 +13,19 @@ class Settings(BaseSettings):
     upload_dir: Path = DATA_DIR / "uploads"
     processed_dir: Path = DATA_DIR / "processed"
     backup_dir: Path = DATA_DIR / "backups"
+    eval_dataset_dir: Path = DATA_DIR / "real_eval"
     max_upload_size_bytes: int = 25 * 1024 * 1024  # 25 MB
+    max_pdf_pages: int = 50
+    max_image_pixels: int = 40_000_000
+    max_preprocess_side: int = 2200
+    pdf_render_scale: float = 2.0
     allowed_extensions: tuple[str, ...] = (".pdf", ".jpg", ".jpeg", ".png")
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     ocr_timeout_seconds: int = 180
     default_expiry_alert_days: int = 90
+    session_ttl_minutes: int = 480
+    login_rate_limit_attempts: int = 5
+    login_rate_limit_window_seconds: int = 300
     enable_ppstructure: bool = False  # Optional; PaddleOCR + positional table reconstruction is fast and reliable on CPU
     warmup_on_startup: bool = False  # Enable via PHARMA_OCR_WARMUP_ON_STARTUP=true in production start.ps1
 

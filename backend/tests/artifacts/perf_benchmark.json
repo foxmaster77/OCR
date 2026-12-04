@@ -1,0 +1,10 @@
+{
+  "cold_model_init_ms": 22765,
+  "native_pdf_ms": 245,
+  "warm_raster_ocr_1_ms": 88052,
+  "warm_raster_ocr_2_ms": 73138,
+  "scanned_pdf_ocr_ms": 77490,
+  "selective_recovery_ms": 2711,
+  "bulk_queue_2_native_ms": 365,
+  "peak_rss_ram_mb": 2477.88
+}

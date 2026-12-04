@@ -67,6 +67,7 @@ class OcrEngineManager:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._infer_lock = threading.Lock()
         self._ocr_model: Any = None
         self._structure_model: Any = None
         self._structure_failed: bool = False
@@ -349,7 +350,8 @@ class OcrEngineManager:
         self, prep: PreprocessResult
     ) -> tuple[list[OcrBlock], float | None, int, list[str]]:
         ocr = self.get_ocr()
-        results = list(ocr.predict(prep.image) or [])
+        with self._infer_lock:
+            results = list(ocr.predict(prep.image) or [])
         blocks: list[OcrBlock] = []
         confidences: list[float] = []
         warnings: list[str] = []
@@ -407,10 +409,11 @@ class OcrEngineManager:
         if not self.is_available():
             return []
         ocr = self.get_ocr()
-        try:
-            results = list(ocr.predict(image_bgr, use_doc_orientation_classify=False) or [])
-        except TypeError:
-            results = list(ocr.predict(image_bgr) or [])
+        with self._infer_lock:
+            try:
+                results = list(ocr.predict(image_bgr, use_doc_orientation_classify=False) or [])
+            except TypeError:
+                results = list(ocr.predict(image_bgr) or [])
         out: list[tuple[str, float]] = []
         for res in results:
             rec_texts = res.get("rec_texts") if isinstance(res, dict) else getattr(res, "rec_texts", None)

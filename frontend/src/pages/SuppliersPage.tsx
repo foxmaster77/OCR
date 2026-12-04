@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { Brain, Building2, RotateCcw, Search } from "lucide-react";
 import { api } from "../api/client";
 import { formatINR } from "../components/StatusBadge";
-import type { SupplierRecord, SupplierTemplateRecord } from "../types/api";
+import type { SupplierRecord, SupplierTemplateRecord, UserRole } from "../types/api";
 
-export function SuppliersPage() {
+export function SuppliersPage({ userRole = "OPERATOR" }: { userRole?: UserRole }) {
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
   const [templates, setTemplates] = useState<SupplierTemplateRecord[]>([]);
   const [search, setSearch] = useState("");
@@ -179,7 +179,7 @@ export function SuppliersPage() {
                         : "Default heuristics"}
                     </td>
                     <td className="py-2.5 text-right">
-                      {tpl.is_active && (
+                      {tpl.is_active && userRole === "ADMIN" && (
                         <button
                           type="button"
                           onClick={() => void handleResetTemplate(tpl.id)}
