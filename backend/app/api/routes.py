@@ -10,7 +10,15 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.entities import AuditLog, InventoryItem, Invoice, InvoiceItem, InvoiceStatus, Supplier
+from app.models.entities import (
+    AuditLog,
+    InventoryItem,
+    InventoryTransaction,
+    Invoice,
+    InvoiceItem,
+    InvoiceStatus,
+    Supplier,
+)
 from app.schemas.invoice import (
     ApproveRequest,
     DashboardStats,
@@ -32,7 +40,7 @@ from app.services.ingestion import (
 )
 from app.services.inventory_service import ApprovalError, approve_invoice, reject_invoice, save_invoice_draft
 from app.services.invoice_parser import parse_pharmacy_invoice
-from app.services.ocr_engine import ocr_engine
+from app.services.ocr_engine import DocumentOcrOutput, OcrBlock, PageOcrResult, ocr_engine
 from app.services.validator import validate_invoice
 
 router = APIRouter(prefix="/api")
@@ -53,6 +61,7 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         version=settings.app_version,
         database_connected=db_ok,
         ocr_backend="paddleocr+pdfplumber" if ocr_engine.is_available() else "pdfplumber_only",
+        ocr_warmed=ocr_engine._ocr_model is not None,
     )
 
 
@@ -151,7 +160,47 @@ async def upload_invoice(
     invoice.page_count = len(page_paths)
 
     if run_ocr:
-        ocr_out = ocr_engine.process_document(stored_path, ext, page_paths)
+        cached_prev = db.scalar(
+            select(Invoice)
+            .where(Invoice.file_hash == file_hash, Invoice.raw_ocr_json.is_not(None))
+            .order_by(Invoice.id.desc())
+        )
+        if cached_prev is not None and cached_prev.raw_ocr_json:
+            cached_payload = json.loads(cached_prev.raw_ocr_json)
+            ocr_out = DocumentOcrOutput(
+                processing_method=f"{cached_payload.get('processing_method', 'cached')}+hash_cache",
+                duration_ms=1,
+                warnings=list(cached_payload.get("warnings", [])) + ["Reused cached OCR result for identical file hash."],
+                pages=[
+                    PageOcrResult(
+                        page_number=p["page_number"],
+                        width=p["width"],
+                        height=p["height"],
+                        raw_text=p["raw_text"],
+                        mean_confidence=p.get("mean_confidence"),
+                        processing_method=p.get("processing_method", "cached"),
+                        preprocessing_profile=p.get("preprocessing_profile", "cached"),
+                        skew_angle_deg=p.get("skew_angle_deg", 0.0),
+                        orientation_corrected_deg=p.get("orientation_corrected_deg", 0),
+                        blocks=[
+                            OcrBlock(text=b["text"], bbox=b["bbox"], confidence=b["confidence"])
+                            for b in p.get("blocks", [])
+                        ],
+                        tables=p.get("tables", []),
+                        warnings=p.get("warnings", []),
+                    )
+                    for p in cached_payload.get("pages", [])
+                ],
+            )
+            # Sync orientation if cached OCR rotated preview pages
+            from app.services.preprocessor import rotate_image_file_90
+
+            for p in ocr_out.pages:
+                if p.orientation_corrected_deg and p.page_number <= len(page_paths):
+                    rotate_image_file_90(page_paths[p.page_number - 1], p.orientation_corrected_deg)
+        else:
+            ocr_out = ocr_engine.process_document(stored_path, ext, page_paths)
+
         invoice.processing_method = ocr_out.processing_method
         invoice.processing_duration_ms = ocr_out.duration_ms
         invoice.raw_ocr_json = json.dumps(
@@ -284,7 +333,10 @@ def get_invoice_detail(invoice_id: int, db: Session = Depends(get_db)) -> Invoic
     )
     if invoice is None:
         raise HTTPException(status_code=404, detail="Invoice not found.")
-    return InvoiceDetail.model_validate(invoice)
+    tx_count = db.scalar(select(func.count(InventoryTransaction.id)).where(InventoryTransaction.invoice_id == invoice_id)) or 0
+    detail = InvoiceDetail.model_validate(invoice)
+    detail.transactions_count = tx_count
+    return detail
 
 
 @router.get("/invoices/{invoice_id}/pages/{page_num}")
@@ -347,7 +399,11 @@ def reject_invoice_endpoint(
 
 
 @router.get("/inventory", response_model=list[InventoryItemRead])
-def list_inventory(search: str | None = None, db: Session = Depends(get_db)) -> list[InventoryItemRead]:
+def list_inventory(
+    search: str | None = None,
+    expiry_status: str | None = None,
+    db: Session = Depends(get_db),
+) -> list[InventoryItemRead]:
     stmt = select(InventoryItem).order_by(InventoryItem.product_name.asc())
     if search:
         like = f"%{search.strip()}%"
@@ -356,15 +412,43 @@ def list_inventory(search: str | None = None, db: Session = Depends(get_db)) -> 
                 InventoryItem.product_name.ilike(like),
                 InventoryItem.batch_number.ilike(like),
                 InventoryItem.manufacturer.ilike(like),
+                InventoryItem.hsn_code.ilike(like),
             )
         )
     rows = db.scalars(stmt).all()
+    if expiry_status in ("expired", "expiring_soon"):
+        today = date.today()
+        filtered: list[InventoryItem] = []
+        for r in rows:
+            if not r.expiry_date:
+                continue
+            exp_str = r.expiry_date.strip()
+            try:
+                if len(exp_str) == 7 and "/" in exp_str:
+                    mm, yyyy = exp_str.split("/")
+                    exp_dt = date(int(yyyy), int(mm), 28)
+                elif len(exp_str) == 10 and "-" in exp_str:
+                    exp_dt = datetime.strptime(exp_str, "%Y-%m-%d").date()
+                else:
+                    continue
+                days_left = (exp_dt - today).days
+                if expiry_status == "expired" and days_left < 0:
+                    filtered.append(r)
+                elif expiry_status == "expiring_soon" and days_left <= 90:
+                    filtered.append(r)
+            except ValueError:
+                continue
+        rows = filtered
     return [InventoryItemRead.model_validate(r) for r in rows]
 
 
 @router.get("/suppliers", response_model=list[SupplierRead])
-def list_suppliers(db: Session = Depends(get_db)) -> list[SupplierRead]:
-    suppliers = db.scalars(select(Supplier).order_by(Supplier.name.asc())).all()
+def list_suppliers(search: str | None = None, db: Session = Depends(get_db)) -> list[SupplierRead]:
+    stmt = select(Supplier).order_by(Supplier.name.asc())
+    if search:
+        like = f"%{search.strip()}%"
+        stmt = stmt.where(or_(Supplier.name.ilike(like), Supplier.gstin.ilike(like)))
+    suppliers = db.scalars(stmt).all()
     out: list[SupplierRead] = []
     for sup in suppliers:
         inv_count = (
@@ -394,8 +478,14 @@ def list_suppliers(db: Session = Depends(get_db)) -> list[SupplierRead]:
 
 
 @router.get("/reports/export/excel")
-def export_excel(db: Session = Depends(get_db)):
-    data = generate_excel_report(db)
+def export_excel(
+    status: str | None = None,
+    search: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+):
+    data = generate_excel_report(db, status=status, search=search, date_from=date_from, date_to=date_to)
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -404,8 +494,14 @@ def export_excel(db: Session = Depends(get_db)):
 
 
 @router.get("/reports/export/csv")
-def export_csv(db: Session = Depends(get_db)):
-    data = generate_csv_report(db)
+def export_csv(
+    status: str | None = None,
+    search: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+):
+    data = generate_csv_report(db, status=status, search=search, date_from=date_from, date_to=date_to)
     return Response(
         content=data,
         media_type="text/csv; charset=utf-8",

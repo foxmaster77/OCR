@@ -1,15 +1,48 @@
+from datetime import date
 import csv
 from io import BytesIO, StringIO
 
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models.entities import InventoryItem, Invoice
 
 
-def generate_excel_report(db: Session) -> bytes:
+def _filtered_invoices(
+    db: Session,
+    status: str | None = None,
+    search: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+):
+    stmt = select(Invoice).order_by(Invoice.created_at.desc())
+    if status:
+        stmt = stmt.where(Invoice.status == status)
+    if date_from is not None:
+        stmt = stmt.where(Invoice.invoice_date >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(Invoice.invoice_date <= date_to)
+    if search:
+        like = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Invoice.invoice_number.ilike(like),
+                Invoice.supplier_name_raw.ilike(like),
+                Invoice.original_filename.ilike(like),
+            )
+        )
+    return db.scalars(stmt).all()
+
+
+def generate_excel_report(
+    db: Session,
+    status: str | None = None,
+    search: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> bytes:
     wb = Workbook()
     ws_inv = wb.active
     ws_inv.title = "Invoices"
@@ -35,7 +68,7 @@ def generate_excel_report(db: Session) -> bytes:
         cell.fill = header_fill
         cell.font = header_font
 
-    invoices = db.scalars(select(Invoice).order_by(Invoice.created_at.desc())).all()
+    invoices = _filtered_invoices(db, status=status, search=search, date_from=date_from, date_to=date_to)
     for inv in invoices:
         ws_inv.append(
             [
@@ -95,13 +128,19 @@ def generate_excel_report(db: Session) -> bytes:
     return buf.getvalue()
 
 
-def generate_csv_report(db: Session) -> str:
+def generate_csv_report(
+    db: Session,
+    status: str | None = None,
+    search: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> str:
     out = StringIO()
     writer = csv.writer(out)
     writer.writerow(
         ["ID", "Invoice Number", "Invoice Date", "Supplier", "GSTIN", "Status", "Grand Total", "Created At"]
     )
-    invoices = db.scalars(select(Invoice).order_by(Invoice.created_at.desc())).all()
+    invoices = _filtered_invoices(db, status=status, search=search, date_from=date_from, date_to=date_to)
     for inv in invoices:
         writer.writerow(
             [

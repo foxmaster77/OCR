@@ -1,6 +1,6 @@
 {
   "processing_method": "paddleocr",
-  "duration_ms": 66563,
+  "duration_ms": 57618,
   "warnings": [
     "Orientation corrected (270\u00b0 detected -> rotated preview upright)."
   ],

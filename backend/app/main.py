@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import threading
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,11 +7,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
 from app.core.config import settings
 from app.core.database import init_db
+from app.services.ocr_engine import ocr_engine
+
+
+def _warmup_worker() -> None:
+    try:
+        ocr_engine.get_ocr()
+    except Exception:
+        pass
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    if settings.warmup_on_startup:
+        threading.Thread(target=_warmup_worker, daemon=True, name="ocr-warmup").start()
     yield
 
 

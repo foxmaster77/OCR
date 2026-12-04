@@ -11,6 +11,7 @@ class HealthResponse(BaseModel):
     version: str
     database_connected: bool
     ocr_backend: str
+    ocr_warmed: bool = False
 
 
 class ValidationWarning(BaseModel):
@@ -118,6 +119,7 @@ class InvoiceDetail(InvoiceSummary):
     approved_at: datetime | None = None
     items: list[InvoiceItemRead] = Field(default_factory=list)
     audit_logs: list[AuditLogRead] = Field(default_factory=list)
+    transactions_count: int = 0
 
 
 class InvoiceDraftUpdate(BaseModel):

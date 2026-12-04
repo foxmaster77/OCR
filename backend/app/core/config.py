@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     ocr_timeout_seconds: int = 180
     enable_ppstructure: bool = False  # Optional; PaddleOCR + positional table reconstruction is fast and reliable on CPU
+    warmup_on_startup: bool = False  # Enable via PHARMA_OCR_WARMUP_ON_STARTUP=true in production start.ps1
 
     model_config = SettingsConfigDict(env_prefix="PHARMA_OCR_", extra="ignore")
 

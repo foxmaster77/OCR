@@ -5,7 +5,7 @@ import json
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.entities import Invoice
+from app.models.entities import Invoice, InvoiceStatus
 from app.schemas.invoice import ValidationWarning
 
 
@@ -66,12 +66,13 @@ def validate_invoice(db: Session, invoice: Invoice) -> list[ValidationWarning]:
             )
         )
 
-    # 2. Duplicate supplier + invoice number check
+    # 2. Duplicate supplier + invoice number check (ignore REJECTED invoices)
     if invoice.invoice_number and invoice.supplier_name_raw:
         dup_inv = db.scalar(
             select(Invoice.id).where(
                 Invoice.invoice_number == invoice.invoice_number,
                 Invoice.supplier_name_raw == invoice.supplier_name_raw,
+                Invoice.status != InvoiceStatus.REJECTED.value,
                 Invoice.id != invoice.id,
             )
         )

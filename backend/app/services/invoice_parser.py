@@ -315,13 +315,25 @@ def _classify_header_column(header_text: str, overrides: dict[str, str] | None =
     return None, None
 
 
-def _make_evidence(raw_value: str | None, page_number: int, bbox: list[float] | None, ocr_conf: float | None, ext_conf: float) -> dict[str, Any]:
+def _make_evidence(
+    raw_value: str | None,
+    page_number: int,
+    bbox: list[float] | None,
+    ocr_conf: float | None,
+    ext_conf: float,
+    normalized_value: Any = None,
+    validation_status: str = "PENDING",
+    human_verification_status: str = "PENDING",
+) -> dict[str, Any]:
     return {
         "raw_value": raw_value,
+        "normalized_value": None if normalized_value is None else str(normalized_value),
         "page_number": page_number,
         "bbox": bbox,
         "ocr_confidence": ocr_conf,
         "extraction_confidence": round(ext_conf, 4),
+        "validation_status": validation_status,
+        "human_verification_status": human_verification_status,
     }
 
 
