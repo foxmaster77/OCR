@@ -94,7 +94,7 @@ def main() -> None:
 
         # Rapid pass (max_side=1400, det_limit=960, no ori)
         t_rap = time.perf_counter()
-        res_rap = list(ocr.predict(prep_rapid.image, use_doc_orientation_classify=False, use_textline_orientation=False, text_det_limit_side_len=960) or [])
+        res_rap = list(ocr.predict(prep_rapid.image, use_doc_orientation_classify=False, use_textline_orientation=False, text_det_limit_side_len=960, text_det_limit_type="max") or [])
         rap_ms = int((time.perf_counter() - t_rap) * 1000)
 
         def summarize(results):

@@ -471,6 +471,7 @@ class OcrEngineManager:
         }
         if det_limit_side_len is not None:
             kwargs["text_det_limit_side_len"] = det_limit_side_len
+            kwargs["text_det_limit_type"] = "max"
 
         with self._infer_lock:
             try:
