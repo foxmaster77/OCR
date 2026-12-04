@@ -1,38 +1,35 @@
 # PHARMA OCR — Final Test & Production Readiness Report
 
 **Date:** 2026-12-05  
-**Scope:** Full Backend (including Prompt 8 Advanced Intelligence), OCR Pipeline, Pharmacy Parser, Automated Playwright Browser E2E (all 8 views + Prompt 8 UI across 3 viewports), Persistence, Backup/Restore, Security, and Build Verification.
+**Scope:** Full Backend (Prompts 1–9 including RBAC Security, Concurrency & Stress Suites), OCR Pipeline, Pharmacy Parser, Automated Playwright Browser E2E (all 9 views across 3 viewports), Persistence, Backup/Restore, and Production Build Verification.
 
 ---
 
 ## 1. Test Summary
 
-### Backend Automated Suite (`pytest backend/tests -v`: **19 / 19 Passed** in `266.68s`)
-1. `test_advanced_intelligence.py` (5/5) — **PASSED**
-   - `test_adaptive_supplier_memory_safety_and_learning`: verifies learning is blocked on unverified/rejected invoices (HTTP 400), versioned template persistence on explicit approval, automated custom-column extraction on subsequent uploads, and template reset.
-   - `test_selective_ocr_recovery_preserves_original_and_flags`: verifies cropped upscaled `contrast`/`sharpen` recovery runs using the singleton PaddleOCR engine while preserving original values intact.
-   - `test_product_master_suggestions_and_strength_pack_guard`: verifies CRUD, fuzzy suggestions, and strict blocking across conflicting drug strengths (`250mg` vs `500mg`) or packs (`10x10` vs `10x15`).
-   - `test_bulk_queue_sequential_processing_cancellation_and_retry`: verifies single-worker sequential background processing, per-file error isolation, and mandatory `NEEDS_REVIEW` enforcement.
-   - `test_expiry_thresholds_and_backup_restore_roundtrip`: verifies configurable `30/60/90`-day expiry counts, online SQLite `.db` backup, corrupt-upload rejection (HTTP 400), and verified DB snapshot restore.
-2. `test_e2e_persistence.py::test_live_e2e_workflow_and_restart_persistence` — **PASSED**
-   - Live `uvicorn` HTTP workflow: native PDF, scanned PDF (`paddleocr`), 90°-rotated PNG (`paddleocr`), missing-batch warning & blocked approval, draft edit, idempotent approval (`12.000` qty preserved on duplicate approve), rejection, OpenPyXL Excel validation, path-traversal/corrupt/empty upload rejection (HTTP 400), and full process kill + restart persistence.
-3. `test_foundation.py` (3/3) — **PASSED**
-4. `test_ocr_pipeline.py` (3/3) — **PASSED** (real CPU `PaddleOCR` on rotated PNG, scanned PDF, multi-page native PDF, skewed low-contrast JPEG)
-5. `test_parser_intelligence.py` (3/3) — **PASSED** (`null` missing fields, ambiguous batch lookalikes preserved verbatim, multi-line product/Mfg reconstruction, Indian currency `Decimal`)
-6. `test_store_management.py` (2/2) — **PASSED** (file-hash OCR cache, rejected-duplicate isolation, expiry filters, `/api/benchmark`)
-7. `test_validator_financial.py` (2/2) — **PASSED** (`Decimal` line/subtotal/grand-total checks, `RATE_EXCEEDS_MRP`, `EXPIRED_STOCK`, duplicate detection)
+### Backend Automated Suite (`pytest backend/tests -v`: **24 / 24 Passed** in `391.37s`)
+1. `test_security_rbac.py` (1/1) — **PASSED** (`401` unauthenticated guard on all APIs, first-time `/api/auth/setup` lock, salted PBKDF2-SHA256 `310k` hashes, SHA-256 hashed session tokens, `ADMIN`/`OPERATOR`/`AUDITOR` RBAC `403` enforcement, 5-attempt login rate limit -> `429`, session expiry & logout revocation, `security_events` audit log).
+2. `test_stress_reliability.py` (4/4) — **PASSED** (`10`-page / `200`-row stress invoice approval, `max_pdf_pages` `400` enforcement, 4-thread concurrent approval race test with strictly `1` inventory credit, interrupted queue restart recovery, and held-out vs `train_template` evaluation isolation).
+3. `test_advanced_intelligence.py` (5/5) — **PASSED** (Adaptive Supplier Memory, Selective OCR Recovery, Product Master strength/pack guards, Bulk Queue sequential worker, configurable `30/60/90`-day expiry thresholds & SQLite `.db` backup/restore roundtrip).
+4. `test_e2e_persistence.py::test_live_e2e_workflow_and_restart_persistence` — **PASSED**
+   - Live `uvicorn` HTTP workflow: first-time Admin setup, native PDF, scanned PDF (`paddleocr`), 90°-rotated PNG (`paddleocr`), missing-batch warning & blocked approval, draft edit, idempotent approval (`12.000` qty preserved on duplicate approve), rejection, OpenPyXL Excel validation, path-traversal/corrupt/empty upload rejection (HTTP 400), and full process kill + restart login & persistence.
+5. `test_foundation.py` (3/3) — **PASSED**
+6. `test_ocr_pipeline.py` (3/3) — **PASSED** (real CPU `PaddleOCR` on rotated PNG, scanned PDF, multi-page native PDF, skewed low-contrast JPEG)
+7. `test_parser_intelligence.py` (3/3) — **PASSED** (`null` missing fields, ambiguous batch lookalikes preserved verbatim, multi-line product/Mfg reconstruction, Indian currency `Decimal`)
+8. `test_store_management.py` (2/2) — **PASSED** (file-hash OCR cache, rejected-duplicate isolation, expiry filters, `/api/benchmark`)
+9. `test_validator_financial.py` (2/2) — **PASSED** (`Decimal` line/subtotal/grand-total checks, `RATE_EXCEEDS_MRP`, `EXPIRED_STOCK`, duplicate detection)
 
-### Automated Playwright Browser E2E (`cd frontend; npm run test:e2e`: **1 / 1 Passed** in `1.4m`)
+### Automated Playwright Browser E2E (`cd frontend; npm run test:e2e`: **1 / 1 Passed** in `1.9m`)
 Executed in headless Google Chrome via `@playwright/test` against an isolated temporary SQLite database and Vite proxy (`frontend/e2e/pharma-ocr.spec.ts`):
-- **All 8 views verified:** Overview (`/`), Scan Invoice (`/upload`), OCR Review Workspace (`/review/:id`), Invoice History (`/invoices`), Inventory (`/inventory`), Suppliers (`/suppliers`), Reports (`/reports`), and Research Lab (`/research-lab`).
-- **Verified interactions:** Live KPI counts + `30d/60d/90d` expiry toggles, Recharts monthly spend chart, Light/Dark mode toggle, corrupted PDF upload rejection, drag-and-drop duplicate upload detection + blocked approval + rejection, native PDF upload, 90°-rotated PNG upload with real CPU PaddleOCR (`PW-ROT-103` -> batch `PAN882` with `Confirm O/0/I/1`), split-screen preview (`naturalWidth > 0`), zoom, `OCR boxes` toggle, SVG field/row bounding-box highlighting, adding/deleting rows, editing fields, `Save draft`, `Verify & approve` + reload persistence, `Learn supplier layout` + Adaptive Supplier Memory table, Product Master CRUD, Bulk Queue batch processing (`Processed 2 / 2 · Failed 0`), supplier search, real Excel (`.xlsx`), CSV (`.csv`), and SQLite backup (`.db`) downloads, Research Lab before/after comparison, and zero console/page/404/5xx errors.
+- **All 9 views verified:** Overview (`/`), Scan Invoice (`/upload`), OCR Review Workspace (`/review/:id`), Invoice History (`/invoices`), Inventory (`/inventory`), Suppliers (`/suppliers`), Reports (`/reports`), Research Lab (`/research-lab`), and Security Admin (`/security`).
+- **Verified interactions:** First-time Administrator setup & RBAC user provisioning (`store_op1` `OPERATOR` + `CREATE_USER` audit event), live KPI counts + `30d/60d/90d` expiry toggles, Recharts monthly spend chart, Light/Dark mode toggle, corrupted PDF upload rejection, drag-and-drop duplicate upload detection + blocked approval + rejection, native PDF upload, 90°-rotated PNG upload with real CPU PaddleOCR (`PW-ROT-103` -> batch `PAN882` with `Confirm O/0/I/1`), split-screen preview (`naturalWidth > 0`), zoom, `OCR boxes` toggle, SVG field/row bounding-box highlighting, adding/deleting rows, editing fields, `Save draft`, `Verify & approve` + reload persistence, `Learn supplier layout` + Adaptive Supplier Memory table, Product Master CRUD, Bulk Queue batch processing (`Processed 2 / 2 · Failed 0`), supplier search, real Excel (`.xlsx`), CSV (`.csv`), and SQLite backup (`.db`) downloads, Research Lab before/after comparison + `PENDING_REAL_INVOICES` status, and zero console/page/404/5xx errors.
 - **Responsive Viewports Verified (`scrollWidth <= innerWidth + 2`):**
-  - Desktop `1440x900` (13 screenshots in `artifacts/browser-qa/desktop-1440x900/`)
-  - Tablet `768x1024` + drawer navigation (8 screenshots in `artifacts/browser-qa/tablet-768x1024/`)
-  - Mobile `390x844` + drawer navigation (8 screenshots in `artifacts/browser-qa/mobile-390x844/`)
+  - Desktop `1440x900` (14 screenshots in `artifacts/browser-qa/desktop-1440x900/`)
+  - Tablet `768x1024` + drawer navigation (9 screenshots in `artifacts/browser-qa/tablet-768x1024/`)
+  - Mobile `390x844` + drawer navigation (9 screenshots in `artifacts/browser-qa/mobile-390x844/`)
 
 ### Frontend Production Build (`cd frontend; npm run build`)
-- `tsc -b && vite build` — **PASSED** in `9.83s` (`0` TypeScript errors).
+- `tsc -b && vite build` — **PASSED** in `15.72s` (`0` TypeScript errors, `0` chunk-size warnings, `18.48 KB` entry JS chunk).
 
 ---
 
@@ -56,8 +53,8 @@ Executed in headless Google Chrome via `@playwright/test` against an isolated te
 ---
 
 ## 5. Remaining Limitations
-1. **Real Department Invoices Pending:** All accuracy measurements used synthetic pharmacy layouts; real anonymized supplier invoices from the pharmacy department should be benchmarked next.
-2. **CPU OCR Latency:** Raster `PaddleOCR` (`PP-OCRv6_medium`, `enable_mkldnn=False`) takes ~26–55s/page on CPU; native PDFs process in ~33ms/page.
+1. **Real Department Invoices Pending (`PENDING_REAL_INVOICES`):** All accuracy measurements used synthetic pharmacy layouts; real anonymized supplier invoices from the pharmacy department should be benchmarked via `backend/data/real_eval/`.
+2. **CPU OCR Latency & Memory:** Raster `PaddleOCR` (`PP-OCRv6_medium`, `enable_mkldnn=False`) takes `~34–88s` on CPU with `2,477.88 MB` Peak RSS RAM; native PDFs process in `~33–245 ms`.
 3. **PP-StructureV3 Disabled by Default:** `enable_ppstructure=False` in `config.py`; spatial column-interval reconstruction handles bordered and borderless tables.
 
 ---
