@@ -1,0 +1,379 @@
+{
+  "processing_method": "paddleocr",
+  "duration_ms": 70616,
+  "warnings": [
+    "Orientation corrected (270\u00b0 detected -> rotated preview upright)."
+  ],
+  "pages": [
+    {
+      "page_number": 1,
+      "width": 1400,
+      "height": 1000,
+      "raw_text": "MEDLIFE HEALTHCARE DISTRIBUTORS  TAX INVOICE\nGSTIN: 27AADCM4120F1Z5 | PO Ref: PO-9981  Invoice No: INV-2026-042\nDate: 04/12/2026\nProduct Name  HSN  Batch  Expiry  Qty  MRP  Rate  Amount\nAmoxicillin 500mg Cap  3004  AMX884  10/2027  20  180.00  135.00  2700.00\nAzithromycin 250mg Tab  3004  AZT219  08/2027  10  140.00  105.00  1050.00\nTaxable Amount: 3750.00\nCGST 6%: 225.00 SGST 6%: 225.00\nGrand Total: Rs 4200.00",
+      "mean_confidence": 0.9988,
+      "processing_method": "paddleocr",
+      "preprocessing_profile": "standard",
+      "skew_angle_deg": 0.0,
+      "orientation_corrected_deg": 90,
+      "blocks": [
+        {
+          "text": "MEDLIFE HEALTHCARE DISTRIBUTORS",
+          "bbox": [
+            59.0,
+            47.0,
+            595.0,
+            72.0
+          ],
+          "confidence": 0.9955
+        },
+        {
+          "text": "TAX INVOICE",
+          "bbox": [
+            918.0,
+            47.0,
+            1099.0,
+            72.0
+          ],
+          "confidence": 0.999
+        },
+        {
+          "text": "GSTIN: 27AADCM4120F1Z5 | PO Ref: PO-9981",
+          "bbox": [
+            59.0,
+            82.0,
+            486.0,
+            102.0
+          ],
+          "confidence": 0.9889
+        },
+        {
+          "text": "Invoice No: INV-2026-042",
+          "bbox": [
+            917.0,
+            82.0,
+            1171.0,
+            105.0
+          ],
+          "confidence": 0.9997
+        },
+        {
+          "text": "Date: 04/12/2026",
+          "bbox": [
+            919.0,
+            113.0,
+            1087.0,
+            133.0
+          ],
+          "confidence": 0.9952
+        },
+        {
+          "text": "Product Name",
+          "bbox": [
+            62.0,
+            208.0,
+            190.0,
+            229.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "HSN",
+          "bbox": [
+            386.0,
+            207.0,
+            434.0,
+            230.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Batch",
+          "bbox": [
+            506.0,
+            208.0,
+            562.0,
+            230.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Expiry",
+          "bbox": [
+            653.0,
+            203.0,
+            717.0,
+            236.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Qty",
+          "bbox": [
+            793.0,
+            204.0,
+            834.0,
+            235.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "MRP",
+          "bbox": [
+            896.0,
+            207.0,
+            945.0,
+            230.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Rate",
+          "bbox": [
+            1026.0,
+            207.0,
+            1073.0,
+            230.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Amount",
+          "bbox": [
+            1172.0,
+            208.0,
+            1245.0,
+            230.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Amoxicillin 500mg Cap",
+          "bbox": [
+            62.0,
+            273.0,
+            263.0,
+            299.0
+          ],
+          "confidence": 0.9999
+        },
+        {
+          "text": "3004",
+          "bbox": [
+            387.0,
+            273.0,
+            437.0,
+            296.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "AMX884",
+          "bbox": [
+            506.0,
+            273.0,
+            587.0,
+            297.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "10/2027",
+          "bbox": [
+            658.0,
+            274.0,
+            732.0,
+            296.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "20",
+          "bbox": [
+            794.0,
+            273.0,
+            825.0,
+            297.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "180.00",
+          "bbox": [
+            898.0,
+            274.0,
+            962.0,
+            296.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "135.00",
+          "bbox": [
+            1027.0,
+            274.0,
+            1092.0,
+            296.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "2700.00",
+          "bbox": [
+            1170.0,
+            273.0,
+            1246.0,
+            295.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Azithromycin 250mg Tab",
+          "bbox": [
+            63.0,
+            376.0,
+            279.0,
+            396.0
+          ],
+          "confidence": 0.9999
+        },
+        {
+          "text": "3004",
+          "bbox": [
+            387.0,
+            374.0,
+            436.0,
+            396.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "AZT219",
+          "bbox": [
+            506.0,
+            374.0,
+            581.0,
+            395.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "08/2027",
+          "bbox": [
+            656.0,
+            374.0,
+            731.0,
+            395.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "10",
+          "bbox": [
+            796.0,
+            374.0,
+            824.0,
+            396.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "140.00",
+          "bbox": [
+            898.0,
+            374.0,
+            962.0,
+            396.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "105.00",
+          "bbox": [
+            1028.0,
+            374.0,
+            1092.0,
+            396.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "1050.00",
+          "bbox": [
+            1173.0,
+            375.0,
+            1247.0,
+            396.0
+          ],
+          "confidence": 1.0
+        },
+        {
+          "text": "Taxable Amount: 3750.00",
+          "bbox": [
+            877.0,
+            519.0,
+            1129.0,
+            542.0
+          ],
+          "confidence": 0.998
+        },
+        {
+          "text": "CGST 6%: 225.00 SGST 6%: 225.00",
+          "bbox": [
+            878.0,
+            554.0,
+            1245.0,
+            578.0
+          ],
+          "confidence": 0.9919
+        },
+        {
+          "text": "Grand Total: Rs 4200.00",
+          "bbox": [
+            879.0,
+            597.0,
+            1191.0,
+            623.0
+          ],
+          "confidence": 0.9929
+        }
+      ],
+      "tables": [
+        [
+          [
+            "Product Name",
+            "HSN",
+            "Batch",
+            "Expiry",
+            "Qty",
+            "MRP",
+            "Rate",
+            "Amount"
+          ],
+          [
+            "Amoxicillin 500mg Cap",
+            "3004",
+            "AMX884",
+            "10/2027",
+            "20",
+            "180.00",
+            "135.00",
+            "2700.00"
+          ],
+          [
+            "Azithromycin 250mg Tab",
+            "3004",
+            "AZT219",
+            "08/2027",
+            "10",
+            "140.00",
+            "105.00",
+            "1050.00"
+          ]
+        ]
+      ],
+      "warnings": [
+        "Orientation corrected (270\u00b0 detected -> rotated preview upright)."
+      ]
+    }
+  ]
+}

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     allowed_extensions: tuple[str, ...] = (".pdf", ".jpg", ".jpeg", ".png")
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     ocr_timeout_seconds: int = 180
+    enable_ppstructure: bool = False  # Optional; PaddleOCR + positional table reconstruction is fast and reliable on CPU
 
     model_config = SettingsConfigDict(env_prefix="PHARMA_OCR_", extra="ignore")
 

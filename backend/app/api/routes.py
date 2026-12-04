@@ -167,6 +167,9 @@ async def upload_invoice(
                         "raw_text": p.raw_text,
                         "mean_confidence": p.mean_confidence,
                         "processing_method": p.processing_method,
+                        "preprocessing_profile": p.preprocessing_profile,
+                        "skew_angle_deg": p.skew_angle_deg,
+                        "orientation_corrected_deg": p.orientation_corrected_deg,
                         "blocks": [
                             {"text": b.text, "bbox": b.bbox, "confidence": b.confidence}
                             for b in p.blocks
