@@ -13,6 +13,7 @@ Local-first pharmacy purchase invoice digitization and inventory verification sy
 2. **Spatial Intelligence:** Coordinate-based row/column clustering (`layout_bbox` deskewed clustering), dynamic variable-width X-intervals, multi-line product name & manufacturer reconstruction, repeated header & headerless multi-page table merging.
 3. **Semantic Intelligence:** Column alias resolution (`Particulars/Item/Product`, `B.No/Lot/Batch`, `Exp.Date`, `Scheme/Free`, `PTR/PTS/Rate`, `MRP`, `Net Amount`), configurable supplier templates, Indian currency (`₹`, lakh commas) & multi-format date/expiry precision (`MONTH` vs `DAY`).
 4. **Confidence & Validation Intelligence:** Separate OCR confidence, extraction confidence, and validation status; ambiguous character flagging (`O/0`, `I/1`, `S/5`, `B/8`) without silent mutation; `Decimal` line/subtotal/tax/grand-total reconciliation; duplicate detection; manual human approval required before any inventory update.
+5. **Prompt 8 Advanced Intelligence & Safety:** Adaptive versioned supplier layout templates (learned only from explicitly approved invoices), selective cropped-region OCR recovery with disagreement preservation, Product Master catalog with strict strength/pack merge protection, single-worker sequential CPU bulk upload queue (`NEEDS_REVIEW`), configurable `30/60/90`-day expiry thresholds, and WAL-safe SQLite backup & integrity-checked restore.
 
 ## Project Structure
 ```text

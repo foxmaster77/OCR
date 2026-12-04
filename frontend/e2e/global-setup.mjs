@@ -28,9 +28,11 @@ export default async function globalSetup() {
   const dbPath = path.join(tmpDir, "pw_qa.db");
   const uploadDir = path.join(tmpDir, "uploads");
   const procDir = path.join(tmpDir, "processed");
+  const backupDir = path.join(tmpDir, "backups");
   const fixturesDir = path.join(tmpDir, "fixtures");
   fs.mkdirSync(uploadDir, { recursive: true });
   fs.mkdirSync(procDir, { recursive: true });
+  fs.mkdirSync(backupDir, { recursive: true });
   fs.mkdirSync(fixturesDir, { recursive: true });
 
   const pythonExe = path.join(REPO_ROOT, ".venv", "Scripts", "python.exe");
@@ -114,6 +116,7 @@ rot.save(out / "pw_rotated_invoice.png", format="PNG")
     PHARMA_OCR_DATABASE_URL: `sqlite:///${dbPath.replace(/\\/g, "/")}`,
     PHARMA_OCR_UPLOAD_DIR: uploadDir,
     PHARMA_OCR_PROCESSED_DIR: procDir,
+    PHARMA_OCR_BACKUP_DIR: backupDir,
     PHARMA_OCR_ENABLE_PPSTRUCTURE: "false",
     PHARMA_OCR_WARMUP_ON_STARTUP: "false",
     HF_HUB_DISABLE_XET: "1",

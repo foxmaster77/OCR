@@ -179,3 +179,91 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     invoice: Mapped["Invoice"] = relationship("Invoice", back_populates="audit_logs")
+
+
+class SupplierTemplateModel(Base):
+    """Versioned adaptive layout & column-mapping template learned strictly from approved invoices."""
+
+    __tablename__ = "supplier_templates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"), nullable=True, index=True)
+    supplier_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    gstin: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+
+    date_order: Mapped[str] = mapped_column(String(8), default="DMY", nullable=False)
+    default_rate_type: Mapped[str] = mapped_column(String(16), default="RATE", nullable=False)
+    tax_inclusive_line_amount: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    column_overrides_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    learned_from_invoice_id: Mapped[int | None] = mapped_column(
+        ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class ProductMaster(Base):
+    """Local pharmacist-curated product master catalog preserving exact strength & pack separation."""
+
+    __tablename__ = "product_master"
+    __table_args__ = (
+        UniqueConstraint("canonical_name", "default_pack_size", name="uq_product_master_name_pack"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    canonical_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    manufacturer: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    hsn_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    default_pack_size: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    strength: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    dosage_form: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    default_gst_percent: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class BulkJob(Base):
+    """CPU-aware sequential batch invoice processing job."""
+
+    __tablename__ = "bulk_jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    status: Mapped[str] = mapped_column(String(32), default="QUEUED", nullable=False, index=True)
+    total_files: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    processed_files: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failed_files: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(64), default="department_staff", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    items: Mapped[list["BulkJobItem"]] = relationship(
+        "BulkJobItem", back_populates="job", cascade="all, delete-orphan", order_by="BulkJobItem.id"
+    )
+
+
+class BulkJobItem(Base):
+    """Individual file state inside a sequential bulk processing job."""
+
+    __tablename__ = "bulk_job_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("bulk_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    stored_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    extension: Mapped[str] = mapped_column(String(16), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="QUEUED", nullable=False, index=True)
+    invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    job: Mapped["BulkJob"] = relationship("BulkJob", back_populates="items")

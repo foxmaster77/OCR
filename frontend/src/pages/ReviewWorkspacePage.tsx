@@ -3,6 +3,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import {
   AlertCircle,
   AlertTriangle,
+  BookOpen,
+  Brain,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -10,6 +12,7 @@ import {
   Eye,
   History,
   Plus,
+  RefreshCw,
   Save,
   ShieldCheck,
   Trash2,
@@ -24,6 +27,8 @@ import type {
   InvoiceDraftPayload,
   InvoiceItemDraft,
   InvoiceSummary,
+  ProductSuggestion,
+  RecoveryCandidate,
   ValidationWarning,
 } from "../types/api";
 
@@ -74,6 +79,13 @@ export function ReviewWorkspacePage() {
   const [rejectReason, setRejectReason] = useState("");
   const [showAudit, setShowAudit] = useState(false);
 
+  // Prompt 8: Selective OCR recovery, Adaptive supplier memory & Product Master suggestions
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryCandidates, setRecoveryCandidates] = useState<RecoveryCandidate[]>([]);
+  const [learnTemplateOnApprove, setLearnTemplateOnApprove] = useState(false);
+  const [activeRowIdx, setActiveRowIdx] = useState<number | null>(null);
+  const [productSuggestions, setProductSuggestions] = useState<ProductSuggestion[]>([]);
+
   const loadQueueAndInvoice = async (targetId?: number) => {
     setLoading(true);
     setError(null);
@@ -96,6 +108,9 @@ export function ReviewWorkspacePage() {
       setInvoice(detail);
       setPageNum(1);
       setActiveHighlight(null);
+      setRecoveryCandidates([]);
+      setActiveRowIdx(null);
+      setProductSuggestions([]);
       setDraft({
         invoice_number: detail.invoice_number,
         invoice_date: detail.invoice_date,
@@ -274,15 +289,109 @@ export function ReviewWorkspacePage() {
     try {
       // Save any pending edits first, then explicitly approve
       await api.saveDraft(invoice.id, draft);
-      const approved = await api.approveInvoice(invoice.id);
+      const approved = await api.approveInvoice(invoice.id, {
+        learn_template: learnTemplateOnApprove,
+      });
       setInvoice(approved);
-      setNotice(`Invoice verified & approved. ${approved.transactions_count} inventory transaction(s) posted.`);
+      setNotice(
+        `Invoice verified & approved. ${approved.transactions_count} inventory transaction(s) posted.${
+          learnTemplateOnApprove ? " Supplier layout memory updated." : ""
+        }`
+      );
       const refreshedQueue = await api.listInvoices();
       setQueue(refreshedQueue);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Approval blocked by validation errors");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRunRecovery = async () => {
+    if (!invoice) return;
+    setRecovering(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api.recoverInvoiceFields(invoice.id);
+      setRecoveryCandidates(res.candidates);
+      const refreshed = await api.getInvoice(invoice.id);
+      setInvoice(refreshed);
+      setNotice(
+        `Selective OCR checked ${res.regions_inspected} cropped region(s): ${res.candidates.length} candidate(s), ${res.disagreements_found} disagreement(s). Originals preserved.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Selective recovery failed");
+    } finally {
+      setRecovering(false);
+    }
+  };
+
+  const applyRecoveryCandidate = (cand: RecoveryCandidate) => {
+    if (!draft || isLocked || !cand.recovered_text) return;
+    if (cand.target === "header") {
+      const keyMap: Record<string, keyof InvoiceDraftPayload> = {
+        invoice_number: "invoice_number",
+        invoice_date: "invoice_date",
+        supplier_gstin: "supplier_gstin_raw",
+        grand_total: "grand_total",
+      };
+      const k = keyMap[cand.field];
+      if (k) {
+        updateHeader(k, cand.recovered_text);
+        setNotice(`Applied recovered value to ${cand.field}; click Save draft to validate.`);
+      }
+    } else if (cand.target === "item" && cand.row_index != null) {
+      const rowIdx = draft.items.findIndex((it) => it.row_index === cand.row_index);
+      if (rowIdx >= 0) {
+        updateItem(rowIdx, cand.field as keyof InvoiceItemDraft, cand.recovered_text);
+        setNotice(`Applied recovered value to row #${cand.row_index} ${cand.field}; click Save draft to validate.`);
+      }
+    }
+  };
+
+  const handleLearnTemplate = async () => {
+    if (!invoice) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const tpl = await api.learnSupplierTemplate(invoice.id);
+      setNotice(`Saved supplier template v${tpl.version} for ${tpl.supplier_name}.`);
+      setInvoice(await api.getInvoice(invoice.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save supplier template");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fetchSuggestionsForRow = async (idx: number, name: string | null | undefined, pack: string | null | undefined) => {
+    setActiveRowIdx(idx);
+    const q = (name || "").trim();
+    if (q.length < 2) {
+      setProductSuggestions([]);
+      return;
+    }
+    try {
+      setProductSuggestions(await api.suggestProducts(q, pack));
+    } catch {
+      setProductSuggestions([]);
+    }
+  };
+
+  const handlePromoteProductToMaster = async (item: InvoiceItemDraft) => {
+    if (!item.product_name) return;
+    try {
+      await api.createProduct({
+        canonical_name: item.product_name,
+        manufacturer: item.manufacturer,
+        hsn_code: item.hsn_code,
+        default_pack_size: item.pack_size || "",
+        default_gst_percent: item.tax_percent,
+      });
+      setNotice(`Added '${item.product_name}' to Product Master.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save to Product Master");
     }
   };
 
@@ -378,6 +487,15 @@ export function ReviewWorkspacePage() {
             <>
               <button
                 type="button"
+                disabled={recovering || saving}
+                onClick={() => void handleRunRecovery()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-medium text-sky-800 hover:bg-sky-100 disabled:opacity-50 dark:border-sky-900 dark:bg-sky-950/50 dark:text-sky-300"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${recovering ? "animate-spin" : ""}`} />
+                {recovering ? "Recovering..." : "Recover uncertain"}
+              </button>
+              <button
+                type="button"
                 disabled={saving}
                 onClick={() => void handleSaveDraft()}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
@@ -394,6 +512,15 @@ export function ReviewWorkspacePage() {
                 <XCircle className="h-3.5 w-3.5" />
                 Reject
               </button>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={learnTemplateOnApprove}
+                  onChange={(e) => setLearnTemplateOnApprove(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                <span>Learn layout</span>
+              </label>
               <button
                 type="button"
                 disabled={saving}
@@ -407,10 +534,21 @@ export function ReviewWorkspacePage() {
           )}
 
           {isLocked && (
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-              <CheckCircle2 className="h-4 w-4" />
-              Approved · {invoice.transactions_count} Stock Tx Posted
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleLearnTemplate()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:bg-slate-800 dark:text-emerald-300"
+              >
+                <Brain className="h-3.5 w-3.5" />
+                Learn supplier layout
+              </button>
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                <CheckCircle2 className="h-4 w-4" />
+                Approved · {invoice.transactions_count} Stock Tx Posted
+              </span>
+            </div>
           )}
         </div>
       </div>
@@ -614,6 +752,47 @@ export function ReviewWorkspacePage() {
             </div>
           )}
 
+          {/* Selective OCR Recovery Candidates */}
+          {recoveryCandidates.length > 0 && (
+            <div className="space-y-2 rounded-2xl border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900 dark:bg-sky-950/30">
+              <div className="text-xs font-semibold uppercase tracking-wide text-sky-900 dark:text-sky-300">
+                Selective Crop OCR Recovery ({recoveryCandidates.length})
+              </div>
+              <div className="space-y-1.5 text-xs">
+                {recoveryCandidates.map((cand, i) => (
+                  <div
+                    key={`${cand.target}-${cand.row_index}-${cand.field}-${i}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/80 px-3 py-2 dark:bg-slate-900/70"
+                  >
+                    <div>
+                      <span className="font-semibold">
+                        {cand.row_index ? `Row #${cand.row_index} ` : ""}
+                        {cand.field}
+                      </span>{" "}
+                      <span className="text-slate-500">({cand.profile})</span>:{" "}
+                      <span className="font-mono text-slate-600 line-through">{cand.original_value || "empty"}</span>{" "}
+                      → <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">{cand.recovered_text}</span>
+                      {cand.disagreement && (
+                        <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                          Disagreement
+                        </span>
+                      )}
+                    </div>
+                    {!isLocked && cand.recovered_text && (
+                      <button
+                        type="button"
+                        onClick={() => applyRecoveryCandidate(cand)}
+                        className="rounded border border-sky-300 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200"
+                      >
+                        Use recovered
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Header Metadata Card */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -738,7 +917,10 @@ export function ReviewWorkspacePage() {
                       return (
                         <tr
                           key={item.id ?? `new-${idx}`}
-                          onFocus={() => focusRowEvidence(idx)}
+                          onFocus={() => {
+                            focusRowEvidence(idx);
+                            void fetchSuggestionsForRow(idx, item.product_name, item.pack_size);
+                          }}
                           className="border-b border-slate-100 align-top last:border-none dark:border-slate-800"
                         >
                           <td className="py-2 pr-2 pt-3 font-mono text-slate-400">{idx + 1}</td>
@@ -748,7 +930,10 @@ export function ReviewWorkspacePage() {
                               missing={!item.product_name}
                               disabled={isLocked}
                               width="w-44"
-                              onChange={(v) => updateItem(idx, "product_name", v)}
+                              onChange={(v) => {
+                                updateItem(idx, "product_name", v);
+                                void fetchSuggestionsForRow(idx, v, item.pack_size);
+                              }}
                             />
                           </td>
                           <td className="py-1.5 pr-1.5">
@@ -865,6 +1050,16 @@ export function ReviewWorkspacePage() {
                               >
                                 <Crosshair className="h-3.5 w-3.5" />
                               </button>
+                              {item.product_name && (
+                                <button
+                                  type="button"
+                                  title="Add to Product Master"
+                                  onClick={() => void handlePromoteProductToMaster(item)}
+                                  className="rounded p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/50"
+                                >
+                                  <BookOpen className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               {!isLocked && (
                                 <button
                                   type="button"
@@ -884,6 +1079,31 @@ export function ReviewWorkspacePage() {
                 </tbody>
               </table>
             </div>
+
+            {!isLocked && activeRowIdx !== null && productSuggestions.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-xs dark:border-emerald-900 dark:bg-emerald-950/20">
+                <span className="font-semibold text-emerald-800 dark:text-emerald-300">
+                  Product Master Suggestions (Row #{activeRowIdx + 1} · click to apply):
+                </span>
+                {productSuggestions.map((sug) => (
+                  <button
+                    key={sug.product.id}
+                    type="button"
+                    onClick={() => {
+                      updateItem(activeRowIdx, "product_name", sug.product.canonical_name);
+                      if (sug.product.hsn_code) updateItem(activeRowIdx, "hsn_code", sug.product.hsn_code);
+                      if (sug.product.manufacturer) updateItem(activeRowIdx, "manufacturer", sug.product.manufacturer);
+                      setProductSuggestions([]);
+                    }}
+                    className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-medium text-navy-900 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-slate-900 dark:text-white"
+                  >
+                    {sug.product.canonical_name}
+                    {sug.product.default_pack_size ? ` (${sug.product.default_pack_size})` : ""} ·{" "}
+                    {Math.round(sug.similarity * 100)}%
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Financial Totals Card */}

@@ -148,6 +148,8 @@ class RejectRequest(BaseModel):
 
 class ApproveRequest(BaseModel):
     actor: str = "department_staff"
+    learn_template: bool = False
+    column_overrides: dict[str, str] | None = None
 
 
 class DashboardStats(BaseModel):
@@ -155,6 +157,8 @@ class DashboardStats(BaseModel):
     inventory_records: int
     pending_review: int
     expiry_alerts: int
+    expiry_days: int = 90
+    expiry_breakdown: dict[str, int] = Field(default_factory=dict)
     recent_invoices: list[InvoiceSummary]
     status_breakdown: dict[str, int]
     monthly_spend: list[dict[str, Any]]
@@ -177,6 +181,8 @@ class InventoryItemRead(BaseModel):
     last_purchase_rate: Decimal | None = None
     supplier_id: int | None = None
     updated_at: datetime
+    days_until_expiry: int | None = None
+    expiry_alert_tier: str | None = None
 
 
 class SupplierRead(BaseModel):
@@ -187,3 +193,152 @@ class SupplierRead(BaseModel):
     phone: str | None = None
     invoice_count: int
     total_spend: Decimal
+
+
+class SupplierTemplateRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    supplier_id: int | None = None
+    supplier_name: str
+    gstin: str | None = None
+    version: int
+    is_active: bool
+    date_order: str
+    default_rate_type: str
+    tax_inclusive_line_amount: bool
+    column_overrides: dict[str, str] = Field(default_factory=dict)
+    notes: str | None = None
+    learned_from_invoice_id: int | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class LearnTemplateRequest(BaseModel):
+    actor: str = "department_staff"
+    date_order: str | None = None
+    default_rate_type: str | None = None
+    tax_inclusive_line_amount: bool | None = None
+    column_overrides: dict[str, str] | None = None
+    notes: str | None = None
+
+
+class SupplierTemplateUpdate(BaseModel):
+    date_order: str | None = None
+    default_rate_type: str | None = None
+    tax_inclusive_line_amount: bool | None = None
+    column_overrides: dict[str, str] | None = None
+    notes: str | None = None
+    is_active: bool | None = None
+    actor: str = "department_staff"
+
+
+class ProductMasterCreate(BaseModel):
+    canonical_name: str = Field(min_length=2, max_length=255)
+    manufacturer: str | None = None
+    hsn_code: str | None = None
+    default_pack_size: str = ""
+    strength: str | None = None
+    dosage_form: str | None = None
+    default_gst_percent: Decimal | None = None
+    notes: str | None = None
+
+
+class ProductMasterUpdate(BaseModel):
+    canonical_name: str | None = None
+    manufacturer: str | None = None
+    hsn_code: str | None = None
+    default_pack_size: str | None = None
+    strength: str | None = None
+    dosage_form: str | None = None
+    default_gst_percent: Decimal | None = None
+    notes: str | None = None
+
+
+class ProductMasterRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    canonical_name: str
+    manufacturer: str | None = None
+    hsn_code: str | None = None
+    default_pack_size: str
+    strength: str | None = None
+    dosage_form: str | None = None
+    default_gst_percent: Decimal | None = None
+    notes: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProductSuggestion(BaseModel):
+    product: ProductMasterRead
+    similarity: float
+    match_reason: str
+
+
+class BulkJobItemRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    filename: str
+    status: str
+    invoice_id: int | None = None
+    error_message: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class BulkJobRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    status: str
+    total_files: int
+    processed_files: int
+    failed_files: int
+    cancel_requested: bool
+    created_by: str
+    created_at: datetime
+    completed_at: datetime | None = None
+    items: list[BulkJobItemRead] = Field(default_factory=list)
+
+
+class RecoveryCandidate(BaseModel):
+    target: str  # "header" | "item"
+    row_index: int | None = None
+    field: str
+    page_number: int
+    original_value: str | None = None
+    original_confidence: float | None = None
+    profile: str
+    recovered_text: str | None = None
+    recovered_confidence: float | None = None
+    disagreement: bool = False
+
+
+class SelectiveRecoveryResponse(BaseModel):
+    invoice_id: int
+    regions_inspected: int
+    disagreements_found: int
+    candidates: list[RecoveryCandidate] = Field(default_factory=list)
+
+
+class SystemSafetyStatus(BaseModel):
+    database_path: str
+    database_size_bytes: int
+    wal_mode: bool
+    backup_count: int
+    latest_backup_filename: str | None = None
+    audit_log_count: int
+    local_only_enforced: bool = True
+    cors_origins: list[str]
+    security_checklist: list[str]
+
+
+class RestoreResponse(BaseModel):
+    status: str
+    pre_restore_backup: str | None = None
+    invoices_count: int
+    inventory_count: int
+    audit_logs_count: int

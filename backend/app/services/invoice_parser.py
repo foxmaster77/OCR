@@ -374,6 +374,7 @@ def _extract_last_amount(text: str) -> Decimal | None:
 def parse_pharmacy_invoice(
     ocr_output: DocumentOcrOutput,
     templates: list[SupplierTemplate] | None = None,
+    extra_templates: list[SupplierTemplate] | None = None,
 ) -> ParsedInvoiceData:
     """
     Deterministic Pharmacy Invoice Intelligence Engine:
@@ -386,7 +387,7 @@ def parse_pharmacy_invoice(
     if not ocr_output.pages:
         return ParsedInvoiceData()
 
-    tpl_list = templates or load_supplier_templates()
+    tpl_list = list(extra_templates or []) + (templates or load_supplier_templates())
     header_evidence: dict[str, Any] = {}
 
     # 1. Visual lines on page 1 for header metadata
@@ -609,7 +610,8 @@ def parse_pharmacy_invoice(
     payment_details = " | ".join(payment_lines) if payment_lines else None
 
     # 3. Spatial Multi-Page Product Table Extraction + Multi-line Name Reconstruction
-    merged_table: ReconstructedTable | None = merge_multipage_tables(ocr_output.pages)
+    extra_kws = {k.strip().lower() for k in tpl.column_overrides.keys() if k.strip()} if tpl.column_overrides else None
+    merged_table: ReconstructedTable | None = merge_multipage_tables(ocr_output.pages, extra_header_keywords=extra_kws)
     parsed_items: list[ParsedInvoiceItem] = []
 
     if merged_table is not None:

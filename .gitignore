@@ -21,6 +21,7 @@ frontend/e2e/.runtime.json
 *.tsbuildinfo
 backend/data/uploads/
 backend/data/processed/
+backend/data/backups/
 backend/data/*.db
 
 # Logs & OS

@@ -1,12 +1,19 @@
 import type {
   BenchmarkReport,
+  BulkJobRecord,
   DashboardStats,
   HealthStatus,
   InventoryItemRecord,
   InvoiceDetail,
   InvoiceDraftPayload,
   InvoiceSummary,
+  ProductMasterRecord,
+  ProductSuggestion,
+  RestoreResponse,
+  SelectiveRecoveryResponse,
   SupplierRecord,
+  SupplierTemplateRecord,
+  SystemSafetyStatus,
 } from "../types/api";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -18,10 +25,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-function qs(params: Record<string, string | undefined>): string {
+function qs(params: Record<string, string | number | undefined>): string {
   const sp = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
-    if (v && v.trim()) sp.set(k, v.trim());
+    if (v !== undefined && String(v).trim() !== "") {
+      sp.set(k, String(v).trim());
+    }
   });
   const s = sp.toString();
   return s ? `?${s}` : "";
@@ -29,7 +38,8 @@ function qs(params: Record<string, string | undefined>): string {
 
 export const api = {
   health: () => request<HealthStatus>("/api/health"),
-  dashboardStats: () => request<DashboardStats>("/api/dashboard/stats"),
+  dashboardStats: (expiryDays = 90) =>
+    request<DashboardStats>(`/api/dashboard/stats${qs({ expiry_days: expiryDays })}`),
   listInvoices: (filters?: { status?: string; search?: string; date_from?: string; date_to?: string }) =>
     request<InvoiceSummary[]>(`/api/invoices${qs(filters || {})}`),
   getInvoice: (id: number) => request<InvoiceDetail>(`/api/invoices/${id}`),
@@ -38,28 +48,95 @@ export const api = {
     form.append("file", file);
     return request<InvoiceDetail>("/api/invoices/upload", { method: "POST", body: form });
   },
+  bulkUploadInvoices: async (files: File[]) => {
+    const form = new FormData();
+    files.forEach((f) => form.append("files", f));
+    return request<BulkJobRecord>("/api/invoices/bulk-upload", { method: "POST", body: form });
+  },
+  listBulkJobs: () => request<BulkJobRecord[]>("/api/bulk-jobs"),
+  getBulkJob: (jobId: number) => request<BulkJobRecord>(`/api/bulk-jobs/${jobId}`),
+  cancelBulkJob: (jobId: number) => request<BulkJobRecord>(`/api/bulk-jobs/${jobId}/cancel`, { method: "POST" }),
+  retryBulkJob: (jobId: number) =>
+    request<BulkJobRecord>(`/api/bulk-jobs/${jobId}/retry-failed`, { method: "POST" }),
+  recoverInvoiceFields: (id: number, confThreshold = 0.85) =>
+    request<SelectiveRecoveryResponse>(`/api/invoices/${id}/recover${qs({ conf_threshold: confThreshold })}`, {
+      method: "POST",
+    }),
   saveDraft: (id: number, payload: InvoiceDraftPayload) =>
     request<InvoiceDetail>(`/api/invoices/${id}/draft`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
-  approveInvoice: (id: number, actor = "department_staff") =>
+  approveInvoice: (
+    id: number,
+    options?: { actor?: string; learn_template?: boolean; column_overrides?: Record<string, string> }
+  ) =>
     request<InvoiceDetail>(`/api/invoices/${id}/approve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ actor }),
+      body: JSON.stringify({
+        actor: options?.actor || "department_staff",
+        learn_template: options?.learn_template || false,
+        column_overrides: options?.column_overrides,
+      }),
     }),
+  learnSupplierTemplate: (
+    id: number,
+    payload?: {
+      actor?: string;
+      date_order?: string;
+      default_rate_type?: string;
+      column_overrides?: Record<string, string>;
+      notes?: string;
+    }
+  ) =>
+    request<SupplierTemplateRecord>(`/api/invoices/${id}/learn-template`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    }),
+  listSupplierTemplates: (activeOnly = false) =>
+    request<SupplierTemplateRecord[]>(`/api/supplier-templates${qs({ active_only: activeOnly ? "true" : undefined })}`),
+  resetSupplierTemplate: (templateId: number) =>
+    request<SupplierTemplateRecord>(`/api/supplier-templates/${templateId}/reset`, { method: "POST" }),
   rejectInvoice: (id: number, reason: string, actor = "department_staff") =>
     request<InvoiceDetail>(`/api/invoices/${id}/reject`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reason, actor }),
     }),
-  listInventory: (filters?: { search?: string; expiry_status?: string }) =>
+  listInventory: (filters?: { search?: string; expiry_status?: string; expiry_days?: number }) =>
     request<InventoryItemRecord[]>(`/api/inventory${qs(filters || {})}`),
+  listProducts: (search?: string) => request<ProductMasterRecord[]>(`/api/products${qs({ search })}`),
+  createProduct: (payload: {
+    canonical_name: string;
+    manufacturer?: string | null;
+    hsn_code?: string | null;
+    default_pack_size?: string;
+    strength?: string | null;
+    dosage_form?: string | null;
+    default_gst_percent?: string | null;
+    notes?: string | null;
+  }) =>
+    request<ProductMasterRecord>("/api/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  deleteProduct: (id: number) =>
+    request<{ status: string }>(`/api/products/${id}`, { method: "DELETE" }),
+  suggestProducts: (q: string, packSize?: string | null) =>
+    request<ProductSuggestion[]>(`/api/products/suggest${qs({ q, pack_size: packSize || undefined })}`),
   listSuppliers: (search?: string) => request<SupplierRecord[]>(`/api/suppliers${qs({ search })}`),
   getBenchmark: () => request<BenchmarkReport>("/api/benchmark"),
+  getSafetyStatus: () => request<SystemSafetyStatus>("/api/system/safety-status"),
+  backupDatabaseUrl: () => "/api/system/backup",
+  restoreDatabase: async (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<RestoreResponse>("/api/system/restore", { method: "POST", body: form });
+  },
   exportExcelUrl: (filters?: { status?: string; search?: string; date_from?: string; date_to?: string }) =>
     `/api/reports/export/excel${qs(filters || {})}`,
   exportCsvUrl: (filters?: { status?: string; search?: string; date_from?: string; date_to?: string }) =>

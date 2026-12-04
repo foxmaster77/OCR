@@ -51,6 +51,43 @@ export function ResearchLabPage() {
         </div>
       ) : (
         <>
+          {report?.before_after && (
+            <div className="grid grid-cols-1 gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5 dark:border-emerald-900 dark:bg-emerald-950/20 sm:grid-cols-4">
+              <div>
+                <div className="text-[11px] font-semibold uppercase text-slate-500">Baseline Accuracy</div>
+                <div className="mt-1 font-mono text-2xl font-semibold text-navy-900 dark:text-white">
+                  {report.before_after.baseline_accuracy_pct}%
+                </div>
+                <div className="text-xs text-slate-500">{report.before_after.baseline_avg_ms} ms avg</div>
+              </div>
+              <div>
+                <div className="text-[11px] font-semibold uppercase text-emerald-700 dark:text-emerald-400">
+                  Adaptive + Recovery Accuracy
+                </div>
+                <div className="mt-1 font-mono text-2xl font-semibold text-emerald-700 dark:text-emerald-300">
+                  {report.before_after.adaptive_recovery_accuracy_pct}%
+                </div>
+                <div className="text-xs text-emerald-700 dark:text-emerald-400">
+                  {report.before_after.adaptive_avg_ms} ms avg
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-semibold uppercase text-slate-500">Net Gain</div>
+                <div className="mt-1 font-mono text-2xl font-semibold text-navy-900 dark:text-white">
+                  +
+                  {(
+                    report.before_after.adaptive_recovery_accuracy_pct - report.before_after.baseline_accuracy_pct
+                  ).toFixed(1)}
+                  %
+                </div>
+                <div className="text-xs text-slate-500">{report.before_after.cases_evaluated} challenge cases</div>
+              </div>
+              <div className="flex items-center text-xs text-slate-600 dark:text-slate-300">
+                Measured on custom supplier column headers + low-contrast cropped recovery targets without auto-approval.
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {["invoice_number", "batch_number", "expiry_date", "complete_rows"].map((key) => {
               const stat = fieldAcc[key];

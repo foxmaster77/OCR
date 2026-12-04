@@ -1,3 +1,4 @@
+import calendar
 from datetime import date, datetime
 from decimal import Decimal
 import json
@@ -27,7 +28,8 @@ def _safe_json(raw: str | None) -> dict:
         return {}
 
 
-def _parse_expiry_to_date(expiry_str: str | None, precision: str | None) -> date | None:
+def parse_expiry_to_date(expiry_str: str | None, precision: str | None = None) -> date | None:
+    """Resolve expiry string to concrete comparison date using exact month-end for MONTH precision."""
     if not expiry_str:
         return None
     s = expiry_str.strip()
@@ -36,13 +38,41 @@ def _parse_expiry_to_date(expiry_str: str | None, precision: str | None) -> date
             mm, yyyy = s.split("/")
             month = int(mm)
             year = int(yyyy)
-            # Last safe day of month for comparison
-            if month == 12:
-                return date(year, 12, 31)
-            return date(year, month + 1, 1).fromordinal(date(year, month + 1, 1).toordinal() - 1)
+            if not (1 <= month <= 12):
+                return None
+            last_day = calendar.monthrange(year, month)[1]
+            return date(year, month, last_day)
         return datetime.strptime(s, "%Y-%m-%d").date()
     except Exception:
         return None
+
+
+def classify_expiry(
+    expiry_str: str | None,
+    precision: str | None = None,
+    today: date | None = None,
+) -> tuple[date | None, int | None, str | None]:
+    """Classify inventory/item expiry into tiered alerts (EXPIRED, CRITICAL_30, WARNING_60, WATCH_90, OK)."""
+    exp_dt = parse_expiry_to_date(expiry_str, precision)
+    if exp_dt is None:
+        return None, None, None
+    ref = today or date.today()
+    days_left = (exp_dt - ref).days
+    if days_left < 0:
+        tier = "EXPIRED"
+    elif days_left <= 30:
+        tier = "CRITICAL_30"
+    elif days_left <= 60:
+        tier = "WARNING_60"
+    elif days_left <= 90:
+        tier = "WATCH_90"
+    else:
+        tier = "OK"
+    return exp_dt, days_left, tier
+
+
+def _parse_expiry_to_date(expiry_str: str | None, precision: str | None) -> date | None:
+    return parse_expiry_to_date(expiry_str, precision)
 
 
 def validate_invoice(db: Session, invoice: Invoice) -> list[ValidationWarning]:

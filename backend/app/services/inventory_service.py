@@ -15,6 +15,7 @@ from app.models.entities import (
     Supplier,
 )
 from app.schemas.invoice import InvoiceDraftUpdate
+from app.services.supplier_memory import learn_template_from_invoice
 from app.services.validator import validate_invoice
 
 
@@ -130,9 +131,17 @@ def _get_or_create_supplier(db: Session, invoice: Invoice) -> Supplier | None:
     return supplier
 
 
-def approve_invoice(db: Session, invoice: Invoice, actor: str = "department_staff") -> Invoice:
+def approve_invoice(
+    db: Session,
+    invoice: Invoice,
+    actor: str = "department_staff",
+    learn_template: bool = False,
+    column_overrides: dict[str, str] | None = None,
+) -> Invoice:
     """Explicit, transactional, and idempotent invoice approval."""
     if invoice.status == InvoiceStatus.APPROVED.value:
+        if learn_template:
+            learn_template_from_invoice(db, invoice, actor=actor, explicit_overrides=column_overrides)
         return invoice
     if invoice.status == InvoiceStatus.REJECTED.value:
         raise ApprovalError("Rejected invoice must be moved back to draft before approval.")
@@ -217,6 +226,9 @@ def approve_invoice(db: Session, invoice: Invoice, actor: str = "department_staf
 
     db.commit()
     db.refresh(invoice)
+    if learn_template:
+        learn_template_from_invoice(db, invoice, actor=actor, explicit_overrides=column_overrides)
+        db.refresh(invoice)
     return invoice
 
 

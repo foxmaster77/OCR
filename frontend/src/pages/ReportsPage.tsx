@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Download, FileSpreadsheet, FileText } from "lucide-react";
+import { Database, Download, FileSpreadsheet, FileText, ShieldCheck, Upload } from "lucide-react";
 import { api } from "../api/client";
 import { formatINR, StatusBadge } from "../components/StatusBadge";
-import type { InvoiceSummary } from "../types/api";
+import type { InvoiceSummary, SystemSafetyStatus } from "../types/api";
 
 export function ReportsPage() {
   const [status, setStatus] = useState("");
@@ -11,6 +11,10 @@ export function ReportsPage() {
   const [dateTo, setDateTo] = useState("");
   const [previewRows, setPreviewRows] = useState<InvoiceSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [safety, setSafety] = useState<SystemSafetyStatus | null>(null);
+  const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
+  const [restoreErr, setRestoreErr] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
 
   const filters = {
     status: status || undefined,
@@ -26,6 +30,33 @@ export function ReportsPage() {
       .then(setPreviewRows)
       .finally(() => setLoading(false));
   }, [status, search, dateFrom, dateTo]);
+
+  const loadSafety = () => {
+    void api.getSafetyStatus().then(setSafety).catch(() => setSafety(null));
+  };
+
+  useEffect(() => {
+    loadSafety();
+  }, []);
+
+  const handleRestore = async (file: File | undefined) => {
+    if (!file) return;
+    setRestoring(true);
+    setRestoreErr(null);
+    setRestoreMsg(null);
+    try {
+      const res = await api.restoreDatabase(file);
+      setRestoreMsg(
+        `Database restored (${res.invoices_count} invoices, ${res.inventory_count} stock batches, ${res.audit_logs_count} audit events).`
+      );
+      loadSafety();
+      setPreviewRows(await api.listInvoices(filters));
+    } catch (err) {
+      setRestoreErr(err instanceof Error ? err.message : "Failed to restore database backup");
+    } finally {
+      setRestoring(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -147,6 +178,73 @@ export function ReportsPage() {
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* Data Safety, Backup & Restore */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <div className="flex items-center gap-2">
+              <Database className="h-5 w-5 text-emerald-600" />
+              <h2 className="text-base font-semibold text-navy-900 dark:text-white">
+                Local Database Backup, Restore &amp; Data Safety
+              </h2>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {safety
+                ? `SQLite WAL ${safety.wal_mode ? "Enabled" : "Off"} · ${(safety.database_size_bytes / 1024).toFixed(1)} KB · ${safety.audit_log_count} audit event(s) · ${safety.backup_count} local backup snapshot(s)`
+                : "Inspecting local SQLite status..."}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={api.backupDatabaseUrl()}
+              onClick={() => window.setTimeout(loadSafety, 800)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-4 py-2 text-xs font-semibold text-white hover:bg-navy-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download DB backup (.db)
+            </a>
+
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-navy-900 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+              <Upload className="h-3.5 w-3.5" />
+              <span>{restoring ? "Restoring..." : "Restore backup (.db)"}</span>
+              <input
+                type="file"
+                accept=".db,.sqlite,.sqlite3"
+                disabled={restoring}
+                onChange={(e) => {
+                  void handleRestore(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
+
+        {restoreErr && (
+          <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            {restoreErr}
+          </div>
+        )}
+        {restoreMsg && (
+          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+            {restoreMsg}
+          </div>
+        )}
+
+        {safety && (
+          <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-4 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300 md:grid-cols-2">
+            {safety.security_checklist.map((item) => (
+              <div key={item} className="flex items-start gap-2">
+                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                <span>{item}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

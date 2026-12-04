@@ -18,16 +18,17 @@ import type { DashboardStats } from "../types/api";
 export function DashboardPage() {
   const navigate = useNavigate();
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [expiryDays, setExpiryDays] = useState<number>(90);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = async (days = expiryDays) => {
     setLoading(true);
     setError(null);
     try {
-      setStats(await api.dashboardStats());
+      setStats(await api.dashboardStats(days));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load dashboard");
     } finally {
@@ -36,8 +37,8 @@ export function DashboardPage() {
   };
 
   useEffect(() => {
-    void load();
-  }, []);
+    void load(expiryDays);
+  }, [expiryDays]);
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
@@ -112,12 +113,39 @@ export function DashboardPage() {
           sub="Awaiting human verification"
           icon={<CheckCircle2 className="h-5 w-5 text-amber-600 dark:text-amber-400" />}
         />
-        <KpiCard
-          label="Expiry alerts"
-          value={loading ? "—" : String(stats?.expiry_alerts ?? 0)}
-          sub="Expiring within 90 days"
-          icon={<AlertTriangle className="h-5 w-5 text-rose-600 dark:text-rose-400" />}
-        />
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Expiry alerts
+            </span>
+            <div className="flex items-center gap-1">
+              {[30, 60, 90].map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => setExpiryDays(days)}
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                    expiryDays === days
+                      ? "bg-rose-600 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  {days}d
+                </button>
+              ))}
+              <AlertTriangle className="ml-1 h-4 w-4 text-rose-600 dark:text-rose-400" />
+            </div>
+          </div>
+          <div className="mt-3 text-3xl font-semibold tracking-tight text-navy-900 dark:text-white">
+            {loading ? "—" : String(stats?.expiry_alerts ?? 0)}
+          </div>
+          <div className="mt-1 text-xs text-slate-400">
+            Expiring within {expiryDays} days
+            {stats?.expiry_breakdown
+              ? ` · ${stats.expiry_breakdown.expired ?? 0} expired`
+              : ""}
+          </div>
+        </div>
       </section>
 
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">

@@ -126,6 +126,8 @@ export interface DashboardStats {
   inventory_records: number;
   pending_review: number;
   expiry_alerts: number;
+  expiry_days?: number;
+  expiry_breakdown?: Record<string, number>;
   recent_invoices: InvoiceSummary[];
   status_breakdown: Record<string, number>;
   monthly_spend: Array<{ month: string; amount: number }>;
@@ -155,6 +157,8 @@ export interface InventoryItemRecord {
   last_purchase_rate: string | null;
   supplier_id: number | null;
   updated_at: string;
+  days_until_expiry?: number | null;
+  expiry_alert_tier?: string | null;
 }
 
 export interface SupplierRecord {
@@ -167,10 +171,117 @@ export interface SupplierRecord {
   total_spend: string;
 }
 
+export interface SupplierTemplateRecord {
+  id: number;
+  supplier_id: number | null;
+  supplier_name: string;
+  gstin: string | null;
+  version: number;
+  is_active: boolean;
+  date_order: string;
+  default_rate_type: string;
+  tax_inclusive_line_amount: boolean;
+  column_overrides: Record<string, string>;
+  notes: string | null;
+  learned_from_invoice_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProductMasterRecord {
+  id: number;
+  canonical_name: string;
+  manufacturer: string | null;
+  hsn_code: string | null;
+  default_pack_size: string;
+  strength: string | null;
+  dosage_form: string | null;
+  default_gst_percent: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProductSuggestion {
+  product: ProductMasterRecord;
+  similarity: number;
+  match_reason: string;
+}
+
+export interface BulkJobItemRecord {
+  id: number;
+  filename: string;
+  status: string;
+  invoice_id: number | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BulkJobRecord {
+  id: number;
+  status: string;
+  total_files: number;
+  processed_files: number;
+  failed_files: number;
+  cancel_requested: boolean;
+  created_by: string;
+  created_at: string;
+  completed_at: string | null;
+  items: BulkJobItemRecord[];
+}
+
+export interface RecoveryCandidate {
+  target: "header" | "item";
+  row_index: number | null;
+  field: string;
+  page_number: number;
+  original_value: string | null;
+  original_confidence: number | null;
+  profile: string;
+  recovered_text: string | null;
+  recovered_confidence: number | null;
+  disagreement: boolean;
+}
+
+export interface SelectiveRecoveryResponse {
+  invoice_id: number;
+  regions_inspected: number;
+  disagreements_found: number;
+  candidates: RecoveryCandidate[];
+}
+
+export interface SystemSafetyStatus {
+  database_path: string;
+  database_size_bytes: number;
+  wal_mode: boolean;
+  backup_count: number;
+  latest_backup_filename: string | null;
+  audit_log_count: number;
+  local_only_enforced: boolean;
+  cors_origins: string[];
+  security_checklist: string[];
+}
+
+export interface RestoreResponse {
+  status: string;
+  pre_restore_backup: string | null;
+  invoices_count: number;
+  inventory_count: number;
+  audit_logs_count: number;
+}
+
 export interface BenchmarkReport {
   status?: string;
   message?: string;
   layouts_evaluated?: number;
+  before_after?: {
+    baseline_accuracy_pct: number;
+    adaptive_recovery_accuracy_pct: number;
+    baseline_avg_ms: number;
+    adaptive_avg_ms: number;
+    cases_evaluated: number;
+  };
   field_accuracy?: Record<string, { matched: number; total: number; accuracy_pct: number }>;
   per_layout?: Array<{
     layout_id: string;

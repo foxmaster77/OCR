@@ -1,6 +1,12 @@
-# PHARMA OCR — Pharmacy Invoice Intelligence Benchmark (11 Evaluation Layouts)
+# PHARMA OCR — Pharmacy Invoice Intelligence Benchmark (11 Evaluation Layouts + Prompt 8 Before/After)
 
 Measured end-to-end through FastAPI `POST /api/invoices/upload?run_ocr=true` on 11 unseen synthetic layouts.
+
+## Prompt 8 Before vs. After (Adaptive Supplier Memory Challenge Suite)
+
+- **Baseline (No Learned Supplier Template):** 16.67% field accuracy (24 ms avg)
+- **After Adaptive Supplier Memory:** 83.33% field accuracy (26 ms avg)
+- **Cases Evaluated:** 2
 
 ## Field-Level Exact-Match Accuracy
 

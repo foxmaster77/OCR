@@ -6,44 +6,97 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.entities import (
     AuditLog,
+    BulkJob,
     InventoryItem,
     InventoryTransaction,
     Invoice,
-    InvoiceItem,
     InvoiceStatus,
+    ProductMaster,
     Supplier,
+    SupplierTemplateModel,
 )
 from app.schemas.invoice import (
     ApproveRequest,
+    BulkJobRead,
     DashboardStats,
     HealthResponse,
     InventoryItemRead,
     InvoiceDetail,
     InvoiceDraftUpdate,
     InvoiceSummary,
+    LearnTemplateRequest,
+    ProductMasterCreate,
+    ProductMasterRead,
+    ProductMasterUpdate,
+    ProductSuggestion,
     RejectRequest,
+    RestoreResponse,
+    SelectiveRecoveryResponse,
     SupplierRead,
+    SupplierTemplateRead,
+    SupplierTemplateUpdate,
+    SystemSafetyStatus,
 )
+from app.services.backup_service import (
+    BackupError,
+    create_sqlite_backup,
+    get_active_sqlite_path,
+    list_backups,
+    restore_sqlite_backup,
+)
+from app.services.bulk_queue import bulk_queue_manager
 from app.services.export_service import generate_csv_report, generate_excel_report
 from app.services.ingestion import (
     IngestionError,
     compute_sha256,
-    render_document_pages,
     save_uploaded_file,
     validate_upload,
 )
 from app.services.inventory_service import ApprovalError, approve_invoice, reject_invoice, save_invoice_draft
-from app.services.invoice_parser import parse_pharmacy_invoice
-from app.services.ocr_engine import DocumentOcrOutput, OcrBlock, PageOcrResult, ocr_engine
-from app.services.validator import validate_invoice
+from app.services.invoice_pipeline import process_stored_document_into_invoice
+from app.services.ocr_engine import ocr_engine
+from app.services.ocr_recovery import recover_uncertain_fields
+from app.services.product_master_service import suggest_products
+from app.services.supplier_memory import (
+    SupplierMemoryError,
+    learn_template_from_invoice,
+    reset_supplier_template,
+)
+from app.services.validator import classify_expiry
 
 router = APIRouter(prefix="/api")
+
+
+def _serialize_template(row: SupplierTemplateModel) -> SupplierTemplateRead:
+    try:
+        overrides = json.loads(row.column_overrides_json or "{}")
+        if not isinstance(overrides, dict):
+            overrides = {}
+    except Exception:
+        overrides = {}
+    return SupplierTemplateRead(
+        id=row.id,
+        supplier_id=row.supplier_id,
+        supplier_name=row.supplier_name,
+        gstin=row.gstin,
+        version=row.version,
+        is_active=row.is_active,
+        date_order=row.date_order,
+        default_rate_type=row.default_rate_type,
+        tax_inclusive_line_amount=row.tax_inclusive_line_amount,
+        column_overrides=overrides,
+        notes=row.notes,
+        learned_from_invoice_id=row.learned_from_invoice_id,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -66,7 +119,10 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
 
 
 @router.get("/dashboard/stats", response_model=DashboardStats)
-def get_dashboard_stats(db: Session = Depends(get_db)) -> DashboardStats:
+def get_dashboard_stats(
+    expiry_days: int = Query(default=90, ge=1, le=365),
+    db: Session = Depends(get_db),
+) -> DashboardStats:
     invoices_processed = db.scalar(select(func.count(Invoice.id))) or 0
     inventory_records = db.scalar(select(func.count(InventoryItem.id))) or 0
     pending_review = (
@@ -78,26 +134,24 @@ def get_dashboard_stats(db: Session = Depends(get_db)) -> DashboardStats:
         or 0
     )
 
-    # Count inventory rows with expiry string present that looks expired or within current year/next quarter
     inv_rows = db.scalars(select(InventoryItem)).all()
     today = date.today()
     expiry_alerts = 0
+    breakdown = {"expired": 0, "within_30": 0, "within_60": 0, "within_90": 0}
     for row in inv_rows:
-        if not row.expiry_date:
+        _, days_left, tier = classify_expiry(row.expiry_date, row.expiry_precision, today=today)
+        if days_left is None:
             continue
-        exp_str = row.expiry_date.strip()
-        try:
-            if len(exp_str) == 7 and "/" in exp_str:
-                mm, yyyy = exp_str.split("/")
-                exp_dt = date(int(yyyy), int(mm), 28)
-            elif len(exp_str) == 10 and "-" in exp_str:
-                exp_dt = datetime.strptime(exp_str, "%Y-%m-%d").date()
-            else:
-                continue
-            if (exp_dt - today).days <= 90:
-                expiry_alerts += 1
-        except ValueError:
-            continue
+        if days_left <= expiry_days:
+            expiry_alerts += 1
+        if tier == "EXPIRED":
+            breakdown["expired"] += 1
+        elif days_left <= 30:
+            breakdown["within_30"] += 1
+        elif days_left <= 60:
+            breakdown["within_60"] += 1
+        elif days_left <= 90:
+            breakdown["within_90"] += 1
 
     recent_invoices = db.scalars(select(Invoice).order_by(Invoice.created_at.desc()).limit(6)).all()
 
@@ -119,6 +173,8 @@ def get_dashboard_stats(db: Session = Depends(get_db)) -> DashboardStats:
         inventory_records=inventory_records,
         pending_review=pending_review,
         expiry_alerts=expiry_alerts,
+        expiry_days=expiry_days,
+        expiry_breakdown=breakdown,
         recent_invoices=[InvoiceSummary.model_validate(inv) for inv in recent_invoices],
         status_breakdown=status_breakdown,
         monthly_spend=monthly_spend,
@@ -129,6 +185,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)) -> DashboardStats:
 async def upload_invoice(
     file: UploadFile = File(...),
     run_ocr: bool = Query(default=True),
+    recover_uncertain: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> InvoiceDetail:
     content = await file.read()
@@ -141,157 +198,72 @@ async def upload_invoice(
     file_hash = compute_sha256(content)
     stored_path = save_uploaded_file(clean_name, content, ext)
 
-    invoice = Invoice(
-        file_hash=file_hash,
-        original_filename=clean_name or stored_path.name,
-        file_path=str(stored_path),
-        mime_type=mime_type,
-        status=InvoiceStatus.NEEDS_REVIEW.value,
-    )
-    db.add(invoice)
-    db.flush()
-
     try:
-        page_paths = render_document_pages(stored_path, ext, invoice.id)
+        invoice = process_stored_document_into_invoice(
+            db,
+            stored_path=stored_path,
+            clean_name=clean_name,
+            file_hash=file_hash,
+            ext=ext,
+            mime_type=mime_type,
+            run_ocr=run_ocr,
+            recover_uncertain=recover_uncertain,
+            actor="department_staff",
+            audit_action="UPLOAD_INVOICE",
+        )
     except IngestionError as exc:
-        db.rollback()
-        stored_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    invoice.page_count = len(page_paths)
-
-    if run_ocr:
-        cached_prev = db.scalar(
-            select(Invoice)
-            .where(Invoice.file_hash == file_hash, Invoice.raw_ocr_json.is_not(None))
-            .order_by(Invoice.id.desc())
-        )
-        if cached_prev is not None and cached_prev.raw_ocr_json:
-            cached_payload = json.loads(cached_prev.raw_ocr_json)
-            ocr_out = DocumentOcrOutput(
-                processing_method=f"{cached_payload.get('processing_method', 'cached')}+hash_cache",
-                duration_ms=1,
-                warnings=list(cached_payload.get("warnings", [])) + ["Reused cached OCR result for identical file hash."],
-                pages=[
-                    PageOcrResult(
-                        page_number=p["page_number"],
-                        width=p["width"],
-                        height=p["height"],
-                        raw_text=p["raw_text"],
-                        mean_confidence=p.get("mean_confidence"),
-                        processing_method=p.get("processing_method", "cached"),
-                        preprocessing_profile=p.get("preprocessing_profile", "cached"),
-                        skew_angle_deg=p.get("skew_angle_deg", 0.0),
-                        orientation_corrected_deg=p.get("orientation_corrected_deg", 0),
-                        blocks=[
-                            OcrBlock(text=b["text"], bbox=b["bbox"], confidence=b["confidence"])
-                            for b in p.get("blocks", [])
-                        ],
-                        tables=p.get("tables", []),
-                        warnings=p.get("warnings", []),
-                    )
-                    for p in cached_payload.get("pages", [])
-                ],
-            )
-            # Sync orientation if cached OCR rotated preview pages
-            from app.services.preprocessor import rotate_image_file_90
-
-            for p in ocr_out.pages:
-                if p.orientation_corrected_deg and p.page_number <= len(page_paths):
-                    rotate_image_file_90(page_paths[p.page_number - 1], p.orientation_corrected_deg)
-        else:
-            ocr_out = ocr_engine.process_document(stored_path, ext, page_paths)
-
-        invoice.processing_method = ocr_out.processing_method
-        invoice.processing_duration_ms = ocr_out.duration_ms
-        invoice.raw_ocr_json = json.dumps(
-            {
-                "processing_method": ocr_out.processing_method,
-                "duration_ms": ocr_out.duration_ms,
-                "warnings": ocr_out.warnings,
-                "pages": [
-                    {
-                        "page_number": p.page_number,
-                        "width": p.width,
-                        "height": p.height,
-                        "raw_text": p.raw_text,
-                        "mean_confidence": p.mean_confidence,
-                        "processing_method": p.processing_method,
-                        "preprocessing_profile": p.preprocessing_profile,
-                        "skew_angle_deg": p.skew_angle_deg,
-                        "orientation_corrected_deg": p.orientation_corrected_deg,
-                        "blocks": [
-                            {"text": b.text, "bbox": b.bbox, "confidence": b.confidence}
-                            for b in p.blocks
-                        ],
-                        "tables": p.tables,
-                        "warnings": p.warnings,
-                    }
-                    for p in ocr_out.pages
-                ],
-            }
-        )
-
-        parsed = parse_pharmacy_invoice(ocr_out)
-        invoice.invoice_number = parsed.invoice_number
-        invoice.invoice_date = parsed.invoice_date
-        invoice.po_number = parsed.po_number
-        invoice.supplier_name_raw = parsed.supplier_name
-        invoice.supplier_gstin_raw = parsed.supplier_gstin
-        invoice.supplier_address_raw = parsed.supplier_address
-        invoice.payment_details = parsed.payment_details
-        invoice.taxable_amount = parsed.taxable_amount
-        invoice.cgst_amount = parsed.cgst_amount
-        invoice.sgst_amount = parsed.sgst_amount
-        invoice.igst_amount = parsed.igst_amount
-        invoice.discount_amount = parsed.discount_amount
-        invoice.round_off = parsed.round_off
-        invoice.grand_total = parsed.grand_total
-        invoice.header_evidence_json = json.dumps(parsed.header_evidence)
-
-        for item in parsed.items:
-            invoice.items.append(
-                InvoiceItem(
-                    row_index=item.row_index,
-                    product_name=item.product_name,
-                    manufacturer=item.manufacturer,
-                    hsn_code=item.hsn_code,
-                    batch_number=item.batch_number,
-                    mfg_date=item.mfg_date,
-                    expiry_date=item.expiry_date,
-                    expiry_precision=item.expiry_precision,
-                    pack_size=item.pack_size,
-                    quantity=item.quantity,
-                    free_quantity=item.free_quantity,
-                    mrp=item.mrp,
-                    purchase_rate=item.purchase_rate,
-                    discount_percent=item.discount_percent,
-                    tax_percent=item.tax_percent,
-                    line_amount=item.line_amount,
-                    confidence=item.confidence,
-                    needs_review=True,
-                    raw_row_text=item.raw_row_text,
-                    evidence_json=json.dumps(item.evidence),
-                )
-            )
-    else:
-        invoice.processing_method = "ingested_pending_ocr"
-
-    db.flush()
-    warnings = validate_invoice(db, invoice)
-    invoice.validation_warnings_json = json.dumps([w.model_dump() for w in warnings])
-    db.add(
-        AuditLog(
-            invoice_id=invoice.id,
-            action="UPLOAD_INVOICE",
-            field_path="status",
-            old_value=None,
-            new_value=invoice.status,
-            actor="department_staff",
-        )
-    )
-    db.commit()
     return get_invoice_detail(invoice.id, db)
+
+
+@router.post("/invoices/bulk-upload", response_model=BulkJobRead)
+async def bulk_upload_invoices(
+    files: list[UploadFile] = File(...),
+    actor: str = Query(default="department_staff"),
+    db: Session = Depends(get_db),
+) -> BulkJobRead:
+    if not files:
+        raise HTTPException(status_code=400, detail="At least one invoice file must be provided.")
+    payload: list[tuple[str, bytes, str | None]] = []
+    for f in files:
+        content = await f.read()
+        payload.append((f.filename or "invoice", content, f.content_type))
+
+    job = bulk_queue_manager.enqueue_files(db, payload, actor=actor)
+    return BulkJobRead.model_validate(job)
+
+
+@router.get("/bulk-jobs", response_model=list[BulkJobRead])
+def list_bulk_jobs(db: Session = Depends(get_db)) -> list[BulkJobRead]:
+    jobs = db.scalars(
+        select(BulkJob).options(selectinload(BulkJob.items)).order_by(BulkJob.created_at.desc()).limit(25)
+    ).all()
+    return [BulkJobRead.model_validate(j) for j in jobs]
+
+
+@router.get("/bulk-jobs/{job_id}", response_model=BulkJobRead)
+def get_bulk_job(job_id: int, db: Session = Depends(get_db)) -> BulkJobRead:
+    job = db.scalar(select(BulkJob).options(selectinload(BulkJob.items)).where(BulkJob.id == job_id))
+    if job is None:
+        raise HTTPException(status_code=404, detail="Bulk processing job not found.")
+    return BulkJobRead.model_validate(job)
+
+
+@router.post("/bulk-jobs/{job_id}/cancel", response_model=BulkJobRead)
+def cancel_bulk_job(job_id: int, db: Session = Depends(get_db)) -> BulkJobRead:
+    job = bulk_queue_manager.cancel_job(db, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Bulk processing job not found.")
+    return BulkJobRead.model_validate(job)
+
+
+@router.post("/bulk-jobs/{job_id}/retry-failed", response_model=BulkJobRead)
+def retry_bulk_job(job_id: int, db: Session = Depends(get_db)) -> BulkJobRead:
+    job = bulk_queue_manager.retry_failed_items(db, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Bulk processing job not found.")
+    return BulkJobRead.model_validate(job)
 
 
 @router.get("/invoices", response_model=list[InvoiceSummary])
@@ -353,6 +325,19 @@ def get_invoice_page_image(invoice_id: int, page_num: int, db: Session = Depends
     return FileResponse(page_path, media_type="image/png")
 
 
+@router.post("/invoices/{invoice_id}/recover", response_model=SelectiveRecoveryResponse)
+def recover_invoice_fields_endpoint(
+    invoice_id: int,
+    conf_threshold: float = Query(default=0.85, ge=0.1, le=0.99),
+    actor: str = Query(default="department_staff"),
+    db: Session = Depends(get_db),
+) -> SelectiveRecoveryResponse:
+    invoice = db.scalar(select(Invoice).options(selectinload(Invoice.items)).where(Invoice.id == invoice_id))
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="Invoice not found.")
+    return recover_uncertain_fields(db, invoice, actor=actor, conf_threshold=conf_threshold)
+
+
 @router.put("/invoices/{invoice_id}/draft", response_model=InvoiceDetail)
 def update_invoice_draft(
     invoice_id: int,
@@ -379,8 +364,14 @@ def approve_invoice_endpoint(
     if invoice is None:
         raise HTTPException(status_code=404, detail="Invoice not found.")
     try:
-        approve_invoice(db, invoice, actor=payload.actor if payload else "department_staff")
-    except ApprovalError as exc:
+        approve_invoice(
+            db,
+            invoice,
+            actor=payload.actor if payload else "department_staff",
+            learn_template=payload.learn_template if payload else False,
+            column_overrides=payload.column_overrides if payload else None,
+        )
+    except (ApprovalError, SupplierMemoryError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return get_invoice_detail(invoice_id, db)
 
@@ -401,10 +392,97 @@ def reject_invoice_endpoint(
     return get_invoice_detail(invoice_id, db)
 
 
+@router.post("/invoices/{invoice_id}/learn-template", response_model=SupplierTemplateRead)
+def learn_supplier_template_endpoint(
+    invoice_id: int,
+    payload: LearnTemplateRequest | None = None,
+    db: Session = Depends(get_db),
+) -> SupplierTemplateRead:
+    invoice = db.scalar(select(Invoice).options(selectinload(Invoice.items)).where(Invoice.id == invoice_id))
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="Invoice not found.")
+    req = payload or LearnTemplateRequest()
+    try:
+        tpl = learn_template_from_invoice(
+            db,
+            invoice,
+            actor=req.actor,
+            explicit_overrides=req.column_overrides,
+            date_order=req.date_order,
+            default_rate_type=req.default_rate_type,
+            tax_inclusive_line_amount=req.tax_inclusive_line_amount,
+            notes=req.notes,
+        )
+    except SupplierMemoryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _serialize_template(tpl)
+
+
+@router.get("/supplier-templates", response_model=list[SupplierTemplateRead])
+def list_supplier_templates(
+    active_only: bool = Query(default=False),
+    db: Session = Depends(get_db),
+) -> list[SupplierTemplateRead]:
+    stmt = select(SupplierTemplateModel).order_by(
+        SupplierTemplateModel.supplier_name.asc(), SupplierTemplateModel.version.desc()
+    )
+    if active_only:
+        stmt = stmt.where(SupplierTemplateModel.is_active.is_(True))
+    rows = db.scalars(stmt).all()
+    return [_serialize_template(r) for r in rows]
+
+
+@router.put("/supplier-templates/{template_id}", response_model=SupplierTemplateRead)
+def update_supplier_template(
+    template_id: int,
+    payload: SupplierTemplateUpdate,
+    db: Session = Depends(get_db),
+) -> SupplierTemplateRead:
+    tpl = db.get(SupplierTemplateModel, template_id)
+    if tpl is None:
+        raise HTTPException(status_code=404, detail="Supplier template not found.")
+    if payload.date_order is not None:
+        tpl.date_order = payload.date_order.upper()
+    if payload.default_rate_type is not None:
+        tpl.default_rate_type = payload.default_rate_type.upper()
+    if payload.tax_inclusive_line_amount is not None:
+        tpl.tax_inclusive_line_amount = payload.tax_inclusive_line_amount
+    if payload.column_overrides is not None:
+        cleaned = {str(k).strip().lower(): str(v).strip() for k, v in payload.column_overrides.items() if str(k).strip() and str(v).strip()}
+        tpl.column_overrides_json = json.dumps(cleaned, sort_keys=True)
+    if payload.notes is not None:
+        tpl.notes = payload.notes
+    if payload.is_active is not None:
+        tpl.is_active = payload.is_active
+    db.commit()
+    db.refresh(tpl)
+    return _serialize_template(tpl)
+
+
+@router.post("/supplier-templates/{template_id}/reset", response_model=SupplierTemplateRead)
+def reset_supplier_template_endpoint(template_id: int, db: Session = Depends(get_db)) -> SupplierTemplateRead:
+    try:
+        tpl = reset_supplier_template(db, template_id)
+    except SupplierMemoryError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _serialize_template(tpl)
+
+
+@router.delete("/supplier-templates/{template_id}")
+def delete_supplier_template(template_id: int, db: Session = Depends(get_db)) -> dict[str, str]:
+    tpl = db.get(SupplierTemplateModel, template_id)
+    if tpl is None:
+        raise HTTPException(status_code=404, detail="Supplier template not found.")
+    db.delete(tpl)
+    db.commit()
+    return {"status": "deleted"}
+
+
 @router.get("/inventory", response_model=list[InventoryItemRead])
 def list_inventory(
     search: str | None = None,
     expiry_status: str | None = None,
+    expiry_days: int = Query(default=90, ge=1, le=365),
     db: Session = Depends(get_db),
 ) -> list[InventoryItemRead]:
     stmt = select(InventoryItem).order_by(InventoryItem.product_name.asc())
@@ -419,30 +497,121 @@ def list_inventory(
             )
         )
     rows = db.scalars(stmt).all()
-    if expiry_status in ("expired", "expiring_soon"):
-        today = date.today()
-        filtered: list[InventoryItem] = []
-        for r in rows:
-            if not r.expiry_date:
+    today = date.today()
+
+    limit_days: int | None = None
+    if expiry_status == "expiring_30":
+        limit_days = 30
+    elif expiry_status == "expiring_60":
+        limit_days = 60
+    elif expiry_status == "expiring_90":
+        limit_days = 90
+    elif expiry_status == "expiring_soon":
+        limit_days = expiry_days
+
+    out: list[InventoryItemRead] = []
+    for r in rows:
+        _, days_left, tier = classify_expiry(r.expiry_date, r.expiry_precision, today=today)
+        if expiry_status == "expired":
+            if days_left is None or days_left >= 0:
                 continue
-            exp_str = r.expiry_date.strip()
-            try:
-                if len(exp_str) == 7 and "/" in exp_str:
-                    mm, yyyy = exp_str.split("/")
-                    exp_dt = date(int(yyyy), int(mm), 28)
-                elif len(exp_str) == 10 and "-" in exp_str:
-                    exp_dt = datetime.strptime(exp_str, "%Y-%m-%d").date()
-                else:
-                    continue
-                days_left = (exp_dt - today).days
-                if expiry_status == "expired" and days_left < 0:
-                    filtered.append(r)
-                elif expiry_status == "expiring_soon" and days_left <= 90:
-                    filtered.append(r)
-            except ValueError:
+        elif limit_days is not None:
+            if days_left is None or days_left > limit_days:
                 continue
-        rows = filtered
-    return [InventoryItemRead.model_validate(r) for r in rows]
+
+        item_read = InventoryItemRead.model_validate(r)
+        item_read.days_until_expiry = days_left
+        item_read.expiry_alert_tier = tier
+        out.append(item_read)
+    return out
+
+
+@router.get("/products/suggest", response_model=list[ProductSuggestion])
+def suggest_product_master_endpoint(
+    q: str = Query(default="", min_length=1),
+    pack_size: str | None = Query(default=None),
+    limit: int = Query(default=5, ge=1, le=20),
+    db: Session = Depends(get_db),
+) -> list[ProductSuggestion]:
+    return suggest_products(db, query=q, pack_size=pack_size, limit=limit)
+
+
+@router.get("/products", response_model=list[ProductMasterRead])
+def list_products(search: str | None = None, db: Session = Depends(get_db)) -> list[ProductMasterRead]:
+    stmt = select(ProductMaster).order_by(ProductMaster.canonical_name.asc())
+    if search:
+        like = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                ProductMaster.canonical_name.ilike(like),
+                ProductMaster.manufacturer.ilike(like),
+                ProductMaster.hsn_code.ilike(like),
+                ProductMaster.strength.ilike(like),
+            )
+        )
+    rows = db.scalars(stmt).all()
+    return [ProductMasterRead.model_validate(r) for r in rows]
+
+
+@router.post("/products", response_model=ProductMasterRead)
+def create_product(payload: ProductMasterCreate, db: Session = Depends(get_db)) -> ProductMasterRead:
+    prod = ProductMaster(
+        canonical_name=payload.canonical_name.strip(),
+        manufacturer=payload.manufacturer.strip() if payload.manufacturer else None,
+        hsn_code=payload.hsn_code.strip() if payload.hsn_code else None,
+        default_pack_size=(payload.default_pack_size or "").strip(),
+        strength=payload.strength.strip() if payload.strength else None,
+        dosage_form=payload.dosage_form.strip() if payload.dosage_form else None,
+        default_gst_percent=payload.default_gst_percent,
+        notes=payload.notes,
+    )
+    db.add(prod)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Product with this exact name and pack size already exists.") from exc
+    db.refresh(prod)
+    return ProductMasterRead.model_validate(prod)
+
+
+@router.put("/products/{product_id}", response_model=ProductMasterRead)
+def update_product(
+    product_id: int, payload: ProductMasterUpdate, db: Session = Depends(get_db)
+) -> ProductMasterRead:
+    prod = db.get(ProductMaster, product_id)
+    if prod is None:
+        raise HTTPException(status_code=404, detail="Product master entry not found.")
+    for field in (
+        "canonical_name",
+        "manufacturer",
+        "hsn_code",
+        "default_pack_size",
+        "strength",
+        "dosage_form",
+        "default_gst_percent",
+        "notes",
+    ):
+        val = getattr(payload, field)
+        if val is not None:
+            setattr(prod, field, val.strip() if isinstance(val, str) else val)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Duplicate product name + pack size.") from exc
+    db.refresh(prod)
+    return ProductMasterRead.model_validate(prod)
+
+
+@router.delete("/products/{product_id}")
+def delete_product(product_id: int, db: Session = Depends(get_db)) -> dict[str, str]:
+    prod = db.get(ProductMaster, product_id)
+    if prod is None:
+        raise HTTPException(status_code=404, detail="Product master entry not found.")
+    db.delete(prod)
+    db.commit()
+    return {"status": "deleted"}
 
 
 @router.get("/suppliers", response_model=list[SupplierRead])
@@ -510,6 +679,63 @@ def export_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="pharma_ocr_report.csv"'},
     )
+
+
+@router.get("/system/safety-status", response_model=SystemSafetyStatus)
+def get_safety_status(db: Session = Depends(get_db)) -> SystemSafetyStatus:
+    try:
+        db_path = get_active_sqlite_path()
+        db_size = db_path.stat().st_size if db_path.exists() else 0
+        db_path_str = str(db_path)
+    except BackupError:
+        db_size = 0
+        db_path_str = settings.database_url
+
+    wal_row = db.execute(text("PRAGMA journal_mode;")).fetchone()
+    wal_mode = bool(wal_row and str(wal_row[0]).lower() == "wal")
+    audit_count = db.scalar(select(func.count(AuditLog.id))) or 0
+    backups = list_backups()
+
+    return SystemSafetyStatus(
+        database_path=db_path_str,
+        database_size_bytes=db_size,
+        wal_mode=wal_mode,
+        backup_count=len(backups),
+        latest_backup_filename=backups[0].name if backups else None,
+        audit_log_count=int(audit_count),
+        local_only_enforced=True,
+        cors_origins=list(settings.cors_origins),
+        security_checklist=[
+            "100% local CPU PaddleOCR & pdfplumber inference (zero external uploads)",
+            "Mandatory human verification: auto-approval disabled on all ingestion paths",
+            "Decimal financial math and transactional duplicate-safe inventory posting",
+            "SQLite WAL persistence with integrity-checked snapshot backup & restore",
+            "Place behind hospital reverse proxy (TLS + department auth) before LAN exposure",
+        ],
+    )
+
+
+@router.get("/system/backup")
+def download_sqlite_backup():
+    try:
+        data, filename = create_sqlite_backup(save_copy=True)
+    except BackupError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(
+        content=data,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/system/restore", response_model=RestoreResponse)
+async def restore_sqlite_backup_endpoint(file: UploadFile = File(...)) -> RestoreResponse:
+    content = await file.read()
+    try:
+        result = restore_sqlite_backup(content)
+    except BackupError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return RestoreResponse(**result)
 
 
 @router.get("/benchmark")

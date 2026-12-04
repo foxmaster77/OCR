@@ -175,17 +175,26 @@ def reconstruct_reading_order_text(blocks: list[Any]) -> str:
     return "\n".join("  ".join(b.text for b in line) for line in lines)
 
 
-def _is_header_line(line: list[Any]) -> tuple[bool, int]:
+def _is_header_line(
+    line: list[Any], extra_header_keywords: set[str] | None = None
+) -> tuple[bool, int]:
     joined = " ".join(b.text.lower() for b in line)
     if any(stop in joined for stop in ("invoice no", "gstin", "grand total", "taxable")):
         # Avoid mistaking top metadata lines that happen to say "Date" or "Tax" for table header
-        if not any(kw in joined for kw in ("batch", "b.no", "qty", "mrp", "hsn", "product", "particular")):
+        all_kws = set(HEADER_KEYWORDS) | (extra_header_keywords or set())
+        if not any(kw in joined for kw in ("batch", "b.no", "qty", "mrp", "hsn", "product", "particular")) and not (
+            extra_header_keywords and any(kw in joined for kw in extra_header_keywords)
+        ):
             return False, 0
 
     hits = 0
     for kw in HEADER_KEYWORDS:
         if kw in joined:
             hits += 1
+    if extra_header_keywords:
+        for kw in extra_header_keywords:
+            if kw and kw not in HEADER_KEYWORDS and kw in joined:
+                hits += 1
     return (hits >= 3 and len(line) >= 3), hits
 
 
@@ -219,10 +228,10 @@ def _compute_col_intervals(header_line: list[Any], page_width: float) -> list[tu
             right = min(gap_mid, center_mid) if nxt_lb[0] > cur_lb[2] else center_mid
             # Product / description columns are left-aligned and often much wider than their short header label
             cur_txt = header_line[idx].text.strip().lower()
-            if (
-                any(k in cur_txt for k in ("product", "particular", "description", "item"))
-                and nxt_lb[0] - cur_lb[2] > 40.0
-            ):
+            is_product_col = any(k in cur_txt for k in ("product", "particular", "description", "item")) or (
+                idx == 0 and (nxt_lb[0] - cur_lb[2] > 90.0)
+            )
+            if is_product_col and nxt_lb[0] - cur_lb[2] > 40.0:
                 right = max(right, nxt_lb[0] - 12.0)
 
         intervals.append((left, right))
@@ -273,6 +282,7 @@ def reconstruct_page_tables_rich(
     page_width: float = 1500.0,
     inherited_headers: list[str] | None = None,
     inherited_intervals: list[tuple[float, float]] | None = None,
+    extra_header_keywords: set[str] | None = None,
 ) -> list[ReconstructedTable]:
     """
     Reconstruct bordered or borderless invoice tables using spatial X-intervals & adaptive Y lines.
@@ -285,7 +295,7 @@ def reconstruct_page_tables_rich(
     header_idx: int | None = None
     best_hits = 0
     for idx, line in enumerate(lines):
-        ok, hits = _is_header_line(line)
+        ok, hits = _is_header_line(line, extra_header_keywords=extra_header_keywords)
         if ok and hits > best_hits:
             best_hits = hits
             header_idx = idx
@@ -310,7 +320,7 @@ def reconstruct_page_tables_rich(
             break
 
         # Skip repeated page headers mid-document
-        is_hdr, _ = _is_header_line(line)
+        is_hdr, _ = _is_header_line(line, extra_header_keywords=extra_header_keywords)
         if is_hdr:
             continue
 
@@ -376,7 +386,10 @@ def reconstruct_tables_from_blocks(blocks: list[Any]) -> list[list[list[str | No
     return out
 
 
-def merge_multipage_tables(pages: list[Any]) -> ReconstructedTable | None:
+def merge_multipage_tables(
+    pages: list[Any],
+    extra_header_keywords: set[str] | None = None,
+) -> ReconstructedTable | None:
     """
     Merge tables across multi-page documents:
     - Handles repeated table headers on subsequent pages
@@ -398,6 +411,7 @@ def merge_multipage_tables(pages: list[Any]) -> ReconstructedTable | None:
             page_width=page_w,
             inherited_headers=inherited_headers,
             inherited_intervals=inherited_intervals,
+            extra_header_keywords=extra_header_keywords,
         )
         if not rich_tables:
             continue

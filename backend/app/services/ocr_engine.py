@@ -402,6 +402,29 @@ class OcrEngineManager:
         mean_conf = round(sum(confidences) / len(confidences), 4) if confidences else None
         return blocks, mean_conf, doc_angle, warnings
 
+    def predict_crop(self, image_bgr: Any) -> list[tuple[str, float]]:
+        """Run OCR recognition on a pre-cropped BGR region using the singleton model."""
+        if not self.is_available():
+            return []
+        ocr = self.get_ocr()
+        try:
+            results = list(ocr.predict(image_bgr, use_doc_orientation_classify=False) or [])
+        except TypeError:
+            results = list(ocr.predict(image_bgr) or [])
+        out: list[tuple[str, float]] = []
+        for res in results:
+            rec_texts = res.get("rec_texts") if isinstance(res, dict) else getattr(res, "rec_texts", None)
+            rec_scores = res.get("rec_scores") if isinstance(res, dict) else getattr(res, "rec_scores", None)
+            if not rec_texts:
+                continue
+            for idx, text in enumerate(rec_texts):
+                clean = str(text).strip()
+                if not clean:
+                    continue
+                conf = float(rec_scores[idx]) if rec_scores is not None and idx < len(rec_scores) else 0.0
+                out.append((clean, round(conf, 4)))
+        return out
+
     def _run_ppstructure_tables(self, img_path: Path) -> list[list[list[str | None]]]:
         structure = self.get_structure()
         if structure is None:

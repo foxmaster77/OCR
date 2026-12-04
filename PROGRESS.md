@@ -1,19 +1,23 @@
 # PHARMA OCR — Development Progress
 
 ## Current Status
-- **Stage:** Prompt 7 Complete — Full Backend + Automated Playwright Browser E2E Verified
-- **Last Updated:** 2026-12-04
+- **Stage:** Prompt 8 Complete — Advanced Pharmacy Intelligence, Queueing & Data Safety Verified
+- **Last Updated:** 2026-12-05
 
 ## Completed
-- [x] **Milestones 1–5:** Repo, `PROJECT_RULES.md`, `IMPLEMENTATION_PLAN.md`, `.venv`, Hybrid `pdfplumber` + OpenCV + `PaddleOCR` engine, Spatial/Semantic/Confidence/Decimal Pharmacy Intelligence Engine, 8-view Clinical SaaS Frontend + Split-Screen Review Workspace, `start.ps1`
-- [x] **Benchmarks:** `OCR_BENCHMARK.md` (7 cases) & `PARSER_BENCHMARK.md` (11 synthetic layouts, `100%` exact match on evaluated fields)
-- [x] **Prompt 7 Automated Playwright Browser E2E & Full Verification:**
-  - `cd frontend; npm run test:e2e`: **1/1 passed** in `1.8m` across all 8 views and 3 viewports (`1440x900`, `768x1024`, `390x844`), 28 screenshots saved under `artifacts/browser-qa/`
-  - Fixed 4 defects uncovered during Playwright/visual QA (`table_reconstructor.py` Product column spillover, `InvoicesPage`/`ReportsPage` tablet 7px overflow, `index.html` favicon 404, `invoice_parser.py` paired CGST/SGST extraction)
-  - `pytest backend/tests -v`: **14/14 passed** in `284.77s`
-  - `cd frontend; npm run build`: **passed** in `6.84s`
-  - Updated [FINAL_TEST_REPORT.md](file:///c:/Users/netfl/Downloads/OCR/FINAL_TEST_REPORT.md)
+- [x] **Milestones 1–7:** Repo, `PROJECT_RULES.md`, `IMPLEMENTATION_PLAN.md`, `.venv`, Hybrid `pdfplumber` + OpenCV + `PaddleOCR` engine, Spatial/Semantic/Confidence/Decimal Pharmacy Intelligence Engine, 8-view Clinical SaaS Frontend + Split-Screen Review Workspace, `start.ps1`, Automated Playwright Browser E2E
+- [x] **Prompt 8 — Advanced Pharmacy-Specific Intelligence:**
+  - **Adaptive Supplier Memory (`supplier_memory.py` + `supplier_templates` table):** Versioned column-mapping templates learned strictly from explicitly `APPROVED` invoices (never from `REJECTED` or unverified documents), with inspection & reset UI in Suppliers
+  - **Selective OCR Recovery (`ocr_recovery.py`):** Crop-upscaled OpenCV (`contrast` & `sharpen`) re-recognition on uncertain/ambiguous fields using the shared singleton `PaddleOCR` model; original values preserved, disagreements flagged in validation
+  - **Product Master Intelligence (`product_master_service.py` + `product_master` table):** Editable local catalog & non-automatic suggestions in Review Workspace with strict conflict guards blocking cross-strength / cross-pack merges
+  - **CPU-Aware Sequential Bulk Queue (`bulk_queue.py` + `bulk_jobs`):** Multi-file upload, single-worker sequential OCR processing, live progress polling, cancellation, and failure retry; all queued invoices remain `NEEDS_REVIEW`
+  - **Configurable Expiry Intelligence:** `30d / 60d / 90d` dashboard & inventory thresholds using exact `calendar.monthrange` month-end calculation (`MONTH` vs `DAY` precision preserved)
+  - **Local Data Safety (`backup_service.py`):** WAL-consistent online SQLite `.db` backup download, integrity-checked restore with automatic pre-restore snapshot, and safety/deployment checklist
+- [x] **Verification After Final Edits:**
+  - `pytest backend/tests -v`: **19/19 passed** in `266.68s`
+  - `cd frontend; npm run build`: **passed** in `9.83s` (`0` TypeScript errors)
+  - `cd frontend; npm run test:e2e`: **1/1 passed** in `1.4m` (Desktop/Tablet/Mobile viewports, zero console/page/404/5xx errors, 29 screenshots saved under `artifacts/browser-qa/`)
+  - Benchmarks: [OCR_BENCHMARK.md](file:///c:/Users/netfl/Downloads/OCR/OCR_BENCHMARK.md) & [PARSER_BENCHMARK.md](file:///c:/Users/netfl/Downloads/OCR/PARSER_BENCHMARK.md) (`100.0%` on 11-layout suite; Adaptive Supplier Memory challenge `16.67%` baseline → `83.33%` after learning)
 
-## Next Steps (When Ready)
-- [ ] **Prompt 8 (Optional Advanced Intelligence):** Adaptive supplier memory, selective OCR recovery, product master suggestions, bulk upload queue, configurable 30/60/90-day expiry intelligence, DB backup/restore
-- [ ] **Department Acceptance Testing:** Benchmark 10–50 real anonymized pharmacy department invoices
+## Next Steps (Department Rollout)
+- [ ] **Department Acceptance Testing:** Benchmark 10–50 real anonymized pharmacy department invoices and host behind a TLS/authenticated department reverse proxy

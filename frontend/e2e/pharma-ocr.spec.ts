@@ -245,7 +245,57 @@ test.describe("PHARMA OCR Complete Browser E2E Verification", () => {
     // Overview after data populated (verify live DB KPIs & Recharts chart)
     await page.getByRole("link", { name: "Overview" }).click();
     await expect(page.getByText("4").first()).toBeVisible(); // 4 invoices processed
+    await page.getByRole("button", { name: "30d" }).click();
+    await expect(page.getByText("Expiring within 30 days")).toBeVisible();
+    await page.getByRole("button", { name: "90d" }).click();
     await shot(page, "desktop-1440x900", "01c_overview_populated");
+
+    // ------------------------------------------------------------------
+    // 7b. Prompt 8 Features: Product Master, Adaptive Memory, Bulk Queue, DB Backup
+    // ------------------------------------------------------------------
+    // Inventory -> Product Master tab
+    await page.getByRole("link", { name: "Inventory" }).click();
+    await page.getByRole("button", { name: "Product master" }).click();
+    await page.getByPlaceholder(/Canonical name/i).fill("Amoxicillin 500mg Cap");
+    await page.getByPlaceholder(/Strength/i).fill("500mg");
+    await page.getByPlaceholder(/Pack/i).fill("10x10");
+    await page.getByRole("button", { name: "Add product" }).click();
+    await expect(page.getByText("Amoxicillin 500mg Cap")).toBeVisible();
+    await page.getByRole("button", { name: "Stock ledger" }).click();
+    await page.locator("select").selectOption("expiring_30");
+
+    // Approved invoice -> Learn supplier layout -> Suppliers Adaptive Memory table
+    await page.getByRole("link", { name: "Invoice history" }).click();
+    await page.locator("select").selectOption("APPROVED");
+    await page.getByRole("button", { name: /Inspect|Review/i }).first().click();
+    await expect(page).toHaveURL(/\/review\/\d+/);
+    await page.getByRole("button", { name: "Learn supplier layout" }).click();
+    await expect(page.getByText(/Saved supplier template v1/i)).toBeVisible();
+
+    await page.getByRole("link", { name: "Suppliers" }).click();
+    await expect(page.getByText("Adaptive Supplier Memory (Learned Layout Templates)")).toBeVisible();
+    await expect(page.getByText("v1")).toBeVisible();
+
+    // Reports -> SQLite DB Backup download
+    await page.getByRole("link", { name: "Reports" }).click();
+    await expect(page.getByText("Local Database Backup, Restore & Data Safety")).toBeVisible();
+    const [bkpDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("link", { name: /Download DB backup/i }).click(),
+    ]);
+    expect(bkpDownload.suggestedFilename()).toMatch(/^pharma_ocr_backup_.*\.db$/);
+
+    // Research Lab -> Prompt 8 Before/After accuracy comparison
+    await page.getByRole("link", { name: "Research Lab" }).click();
+    await expect(page.getByText("Adaptive + Recovery Accuracy")).toBeVisible();
+
+    // Scan invoice -> Bulk queue mode
+    await page.getByRole("link", { name: "Scan invoice" }).click();
+    await page.getByRole("button", { name: "Bulk queue" }).click();
+    await page.locator('input[type="file"]').setInputFiles([nativePdf, missingBatchPdf]);
+    await expect(page.getByText(/Batch Job #1/)).toBeVisible();
+    await expect(page.getByText("Processed 2 / 2 · Failed 0")).toBeVisible({ timeout: 30_000 });
+    await shot(page, "desktop-1440x900", "02b_bulk_queue_completed");
 
     // ------------------------------------------------------------------
     // 8. Responsive Screenshots & Overflow Checks: Tablet (768x1024) & Mobile (390x844)

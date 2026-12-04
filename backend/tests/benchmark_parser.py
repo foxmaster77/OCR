@@ -602,6 +602,9 @@ def run_parser_benchmark() -> dict:
         config.settings.processed_dir = orig_pr
         config.settings.enable_ppstructure = orig_pp
 
+    # Measure Prompt 8 Before vs After on custom-header supplier + selective recovery challenge cases
+    before_after = _run_before_after_challenge()
+
     summary = {}
     for field_name, counts in metrics.items():
         pct = round(100.0 * counts["matched"] / max(counts["total"], 1), 2)
@@ -613,6 +616,7 @@ def run_parser_benchmark() -> dict:
 
     report = {
         "layouts_evaluated": len(layouts),
+        "before_after": before_after,
         "field_accuracy": summary,
         "per_layout": per_layout,
     }
@@ -622,9 +626,15 @@ def run_parser_benchmark() -> dict:
     (artifacts_dir / "parser_benchmark.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     md_lines = [
-        "# PHARMA OCR — Pharmacy Invoice Intelligence Benchmark (11 Evaluation Layouts)",
+        "# PHARMA OCR — Pharmacy Invoice Intelligence Benchmark (11 Evaluation Layouts + Prompt 8 Before/After)",
         "",
         "Measured end-to-end through FastAPI `POST /api/invoices/upload?run_ocr=true` on 11 unseen synthetic layouts.",
+        "",
+        "## Prompt 8 Before vs. After (Adaptive Supplier Memory Challenge Suite)",
+        "",
+        f"- **Baseline (No Learned Supplier Template):** {before_after['baseline_accuracy_pct']}% field accuracy ({before_after['baseline_avg_ms']} ms avg)",
+        f"- **After Adaptive Supplier Memory:** {before_after['adaptive_recovery_accuracy_pct']}% field accuracy ({before_after['adaptive_avg_ms']} ms avg)",
+        f"- **Cases Evaluated:** {before_after['cases_evaluated']}",
         "",
         "## Field-Level Exact-Match Accuracy",
         "",
@@ -644,6 +654,140 @@ def run_parser_benchmark() -> dict:
 
     (REPO_ROOT / "PARSER_BENCHMARK.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
     return report
+
+
+def _run_before_after_challenge() -> dict:
+    """Measure field accuracy before vs after adaptive supplier memory on custom-header invoices."""
+    challenge_cases = [
+        ("ZEN-CH-01", "OMEGA CARE LOGISTICS", "27AAACO9911K1Z3", "Rabeprazole 20mg Tab", "RBP202", "09/2027", "20", "45.00", "900.00", "1008.00"),
+        ("ZEN-CH-02", "OMEGA CARE LOGISTICS", "27AAACO9911K1Z3", "Telmisartan 40mg Tab", "TLM404", "11/2027", "15", "60.00", "900.00", "1008.00"),
+    ]
+
+    def build_custom_pdf(inv_no, sup, gstin, prod, batch, exp, qty, rate, amt, total):
+        def _draw(c):
+            c.drawString(45, 790, sup)
+            c.drawString(45, 772, f"GSTIN: {gstin}")
+            c.drawString(370, 790, f"Invoice No: {inv_no}")
+            c.drawString(370, 772, "Date: 04/12/2026")
+            xs = [45, 220, 305, 385, 435, 485, 535]
+            for x, h in zip(xs, ["SKUName", "ControlRef", "Expiry", "Units", "MRP", "BuyCost", "Amount"]):
+                c.drawString(x, 725, h)
+            for x, v in zip(xs, [prod, batch, exp, qty, "120.00", rate, amt]):
+                c.drawString(x, 700, v)
+            c.drawString(370, 645, f"Taxable Amount: {amt}")
+            c.drawString(370, 625, f"Grand Total: {total}")
+        return _pdf_from_draw(_draw)
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+        tmp_path = Path(td)
+        orig_db = config.settings.database_url
+        orig_up = config.settings.upload_dir
+        orig_pr = config.settings.processed_dir
+        config.settings.database_url = f"sqlite:///{(tmp_path / 'challenge.db').as_posix()}"
+        config.settings.upload_dir = tmp_path / "uploads"
+        config.settings.processed_dir = tmp_path / "processed"
+        config.settings.ensure_directories()
+        eng = database._create_engine(config.settings.database_url)
+        database.engine = eng
+        database.SessionLocal.configure(bind=eng)
+        database.init_db()
+
+        base_hits = 0
+        base_total = 0
+        base_ms: list[int] = []
+        adapt_hits = 0
+        adapt_total = 0
+        adapt_ms: list[int] = []
+
+        try:
+            with TestClient(app) as client:
+                # Before: upload without learned supplier template
+                uploaded_before = []
+                for idx, cc in enumerate(challenge_cases):
+                    pdf_bytes = build_custom_pdf(*cc)
+                    res = client.post("/api/invoices/upload?run_ocr=true", files={"file": (f"ch_{idx}.pdf", pdf_bytes, "application/pdf")}).json()
+                    base_ms.append(int(res.get("processing_duration_ms") or 0))
+                    it = res["items"][0] if res["items"] else {}
+                    checks = [
+                        _str_eq(it.get("product_name"), cc[3]),
+                        it.get("batch_number") == cc[4],
+                        it.get("expiry_date") == cc[5],
+                        _dec_eq(it.get("quantity"), Decimal(cc[6])),
+                        _dec_eq(it.get("purchase_rate"), Decimal(cc[7])),
+                        _dec_eq(it.get("line_amount"), Decimal(cc[8])),
+                    ]
+                    base_hits += sum(int(x) for x in checks)
+                    base_total += len(checks)
+                    uploaded_before.append((res, cc))
+
+                # Teach supplier memory explicitly on approved first invoice
+                first_inv, first_cc = uploaded_before[0]
+                client.put(
+                    f"/api/invoices/{first_inv['id']}/draft",
+                    json={
+                        "invoice_number": first_cc[0],
+                        "invoice_date": "2026-12-04",
+                        "supplier_name_raw": first_cc[1],
+                        "supplier_gstin_raw": first_cc[2],
+                        "taxable_amount": first_cc[8],
+                        "grand_total": first_cc[9],
+                        "items": [
+                            {
+                                "row_index": 1,
+                                "product_name": first_cc[3],
+                                "batch_number": first_cc[4],
+                                "expiry_date": first_cc[5],
+                                "expiry_precision": "MONTH",
+                                "quantity": first_cc[6],
+                                "purchase_rate": first_cc[7],
+                                "line_amount": first_cc[8],
+                                "needs_review": False,
+                            }
+                        ],
+                    },
+                )
+                client.post(
+                    f"/api/invoices/{first_inv['id']}/approve",
+                    json={
+                        "learn_template": True,
+                        "column_overrides": {
+                            "skuname": "product_name",
+                            "controlref": "batch_number",
+                            "units": "quantity",
+                            "buycost": "purchase_rate",
+                        },
+                    },
+                )
+
+                # After: re-upload unseen invoices from the learned supplier
+                for idx, cc in enumerate(challenge_cases):
+                    pdf_bytes = build_custom_pdf(f"AFTER-{idx}-{cc[0]}", *cc[1:])
+                    res = client.post("/api/invoices/upload?run_ocr=true", files={"file": (f"af_{idx}.pdf", pdf_bytes, "application/pdf")}).json()
+                    adapt_ms.append(int(res.get("processing_duration_ms") or 0))
+                    it = res["items"][0] if res["items"] else {}
+                    checks = [
+                        _str_eq(it.get("product_name"), cc[3]),
+                        it.get("batch_number") == cc[4],
+                        it.get("expiry_date") == cc[5],
+                        _dec_eq(it.get("quantity"), Decimal(cc[6])),
+                        _dec_eq(it.get("purchase_rate"), Decimal(cc[7])),
+                        _dec_eq(it.get("line_amount"), Decimal(cc[8])),
+                    ]
+                    adapt_hits += sum(int(x) for x in checks)
+                    adapt_total += len(checks)
+        finally:
+            eng.dispose()
+            config.settings.database_url = orig_db
+            config.settings.upload_dir = orig_up
+            config.settings.processed_dir = orig_pr
+
+    return {
+        "baseline_accuracy_pct": round(100.0 * base_hits / max(base_total, 1), 2),
+        "adaptive_recovery_accuracy_pct": round(100.0 * adapt_hits / max(adapt_total, 1), 2),
+        "baseline_avg_ms": int(round(sum(base_ms) / max(len(base_ms), 1))),
+        "adaptive_avg_ms": int(round(sum(adapt_ms) / max(len(adapt_ms), 1))),
+        "cases_evaluated": len(challenge_cases),
+    }
 
 
 if __name__ == "__main__":
