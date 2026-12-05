@@ -1,5 +1,7 @@
 # PHARMA OCR — Intelligent Invoice & Inventory Management
 
+[PHARMA-Bench](pharma_bench/README.md) provides the local comparison protocol, annotation templates, scoring rules and measured synthetic results.
+
 Local-first pharmacy purchase invoice digitization and inventory verification system built for departmental use.
 
 ## Tech Stack

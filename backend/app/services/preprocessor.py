@@ -142,7 +142,10 @@ def rotate_image_file_90(image_path: Path, clockwise_deg: int) -> tuple[int, int
     return rotated.shape[1], rotated.shape[0]
 
 
-def preprocess_for_ocr(image_path: Path, profile: str = "standard", max_side: int | None = None) -> PreprocessResult:
+def preprocess_for_ocr(
+    image_path: Path, profile: str = "standard", max_side: int | None = None,
+    *, report_quality: bool = True,
+) -> PreprocessResult:
     """
     Prepare an invoice image for OCR without destroying thin characters.
     Tracks exact scale and inverse-affine transforms so OCR boxes map 1:1 to source preview coordinates.
@@ -159,7 +162,7 @@ def preprocess_for_ocr(image_path: Path, profile: str = "standard", max_side: in
 
     t_prep = time.perf_counter()
     orig_h, orig_w = img.shape[:2]
-    working = img.copy()
+    working = img
 
     # Aspect-ratio-preserving resize
     longest = max(orig_h, orig_w)
@@ -177,7 +180,7 @@ def preprocess_for_ocr(image_path: Path, profile: str = "standard", max_side: in
 
     resized_h, resized_w = working.shape[:2]
     gray = cv2.cvtColor(working, cv2.COLOR_BGR2GRAY)
-    quality = assess_image_quality(gray)
+    quality = assess_image_quality(gray) if report_quality or profile != "rapid" else None
     resolved_profile = quality.recommended_profile if profile == "auto" else profile
 
     skew = 0.0

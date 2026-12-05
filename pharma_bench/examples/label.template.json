@@ -1,0 +1,5 @@
+{
+  "text": "Replace with the complete verified invoice transcript in reading order.",
+  "header": {"invoice_number": null, "grand_total": null},
+  "items": [{"product_name": null, "batch_number": null, "expiry_date": null, "quantity": null, "purchase_rate": null, "line_amount": null}]
+}
