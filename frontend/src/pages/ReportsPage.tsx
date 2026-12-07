@@ -14,6 +14,7 @@ export function ReportsPage({ userRole = "OPERATOR" }: { userRole?: UserRole }) 
   const [safety, setSafety] = useState<SystemSafetyStatus | null>(null);
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
   const [restoreErr, setRestoreErr] = useState<string | null>(null);
+  const [downloadErr, setDownloadErr] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
 
   const filters = {
@@ -55,6 +56,22 @@ export function ReportsPage({ userRole = "OPERATOR" }: { userRole?: UserRole }) 
       setRestoreErr(err instanceof Error ? err.message : "Failed to restore database backup");
     } finally {
       setRestoring(false);
+    }
+  };
+
+  const handleAuthorizedDownload = async (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    url: string,
+    fallbackFilename: string,
+    afterDownload?: () => void
+  ) => {
+    event.preventDefault();
+    setDownloadErr(null);
+    try {
+      await api.downloadAuthorizedFile(url, fallbackFilename);
+      afterDownload?.();
+    } catch (err) {
+      setDownloadErr(err instanceof Error ? err.message : "Failed to download file");
     }
   };
 
@@ -108,6 +125,7 @@ export function ReportsPage({ userRole = "OPERATOR" }: { userRole?: UserRole }) 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <a
           href={api.exportExcelUrl(filters)}
+          onClick={(e) => void handleAuthorizedDownload(e, api.exportExcelUrl(filters), "pharma_ocr_report.xlsx")}
           className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 transition-colors hover:bg-emerald-100/70 dark:border-emerald-900 dark:bg-emerald-950/30"
         >
           <div className="flex items-center gap-4">
@@ -124,6 +142,7 @@ export function ReportsPage({ userRole = "OPERATOR" }: { userRole?: UserRole }) 
 
         <a
           href={api.exportCsvUrl(filters)}
+          onClick={(e) => void handleAuthorizedDownload(e, api.exportCsvUrl(filters), "pharma_ocr_report.csv")}
           className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-6 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="flex items-center gap-4">
@@ -138,6 +157,12 @@ export function ReportsPage({ userRole = "OPERATOR" }: { userRole?: UserRole }) 
           <Download className="h-5 w-5 text-slate-600 dark:text-slate-300" />
         </a>
       </div>
+
+      {downloadErr && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+          {downloadErr}
+        </div>
+      )}
 
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <table className="w-full text-left text-sm">
@@ -202,7 +227,11 @@ export function ReportsPage({ userRole = "OPERATOR" }: { userRole?: UserRole }) 
               <>
                 <a
                   href={api.backupDatabaseUrl()}
-                  onClick={() => window.setTimeout(loadSafety, 800)}
+                  onClick={(e) =>
+                    void handleAuthorizedDownload(e, api.backupDatabaseUrl(), "pharma_ocr_backup.db", () => {
+                      window.setTimeout(loadSafety, 400);
+                    })
+                  }
                   className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-4 py-2 text-xs font-semibold text-white hover:bg-navy-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
                 >
                   <Download className="h-3.5 w-3.5" />

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -106,15 +106,46 @@ require_admin_only = require_roles(UserRole.ADMIN)
 
 
 def _client_ip(request: Request) -> str:
+    if settings.trust_proxy_headers:
+        forwarded_for = request.headers.get("x-forwarded-for")
+        if forwarded_for:
+            first_ip = forwarded_for.split(",")[0].strip()
+            if first_ip:
+                return first_ip
+        real_ip = request.headers.get("x-real-ip")
+        if real_ip and real_ip.strip():
+            return real_ip.strip()
     return request.client.host if request.client else "unknown"
 
 
-def _set_session_cookie(response: Response, token: str) -> None:
+def _is_https_request(request: Request) -> bool:
+    if request.url.scheme == "https":
+        return True
+    if settings.trust_proxy_headers:
+        proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+        if proto == "https":
+            return True
+    return False
+
+
+def _cookie_security_params(request: Request) -> tuple[str, bool]:
+    samesite = settings.cookie_samesite
+    secure = settings.cookie_secure
+    if secure is None:
+        secure = _is_https_request(request) or samesite == "none"
+    elif samesite == "none":
+        secure = True
+    return samesite, secure
+
+
+def _set_session_cookie(response: Response, request: Request, token: str) -> None:
+    samesite, secure = _cookie_security_params(request)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
         httponly=True,
-        samesite="lax",
+        samesite=samesite,
+        secure=secure,
         max_age=settings.session_ttl_minutes * 60,
         path="/",
     )
@@ -146,7 +177,7 @@ def _serialize_template(row: SupplierTemplateModel) -> SupplierTemplateRead:
 
 
 @router.get("/health", response_model=HealthResponse)
-def health_check(db: Session = Depends(get_db)) -> HealthResponse:
+def health_check(db: Session = Depends(get_db)):
     db_ok = False
     try:
         db.execute(text("SELECT 1"))
@@ -154,14 +185,28 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
     except Exception:
         db_ok = False
 
-    return HealthResponse(
-        status="ok" if db_ok else "degraded",
+    storage_ok = False
+    try:
+        settings.ensure_directories()
+        probe = settings.upload_dir / ".healthcheck"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        storage_ok = True
+    except Exception:
+        storage_ok = False
+
+    payload = HealthResponse(
+        status="ok" if (db_ok and storage_ok) else "degraded",
         app_name=settings.app_name,
         version=settings.app_version,
         database_connected=db_ok,
+        storage_writable=storage_ok,
         ocr_backend="paddleocr+pdfplumber" if ocr_engine.is_available() else "pdfplumber_only",
         ocr_warmed=ocr_engine._ocr_model is not None,
     )
+    if not db_ok or not storage_ok:
+        return JSONResponse(status_code=503, content=payload.model_dump())
+    return payload
 
 
 # ------------------------------------------------------------------
@@ -201,7 +246,7 @@ def setup_initial_admin(
         raise HTTPException(status_code=code, detail=str(exc)) from exc
 
     raw_token, sess = create_session_for_user(db, user, client_ip=_client_ip(request))
-    _set_session_cookie(response, raw_token)
+    _set_session_cookie(response, request, raw_token)
     return AuthTokenResponse(
         user=UserRead.model_validate(user),
         access_token=raw_token,
@@ -222,7 +267,7 @@ def login_endpoint(
         password=payload.password,
         client_ip=_client_ip(request),
     )
-    _set_session_cookie(response, raw_token)
+    _set_session_cookie(response, request, raw_token)
     return AuthTokenResponse(
         user=UserRead.model_validate(user),
         access_token=raw_token,
@@ -238,7 +283,8 @@ def logout_endpoint(
 ) -> dict[str, str]:
     token = extract_token_from_request(request)
     revoke_session_token(db, token, client_ip=_client_ip(request))
-    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    samesite, secure = _cookie_security_params(request)
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/", samesite=samesite, secure=secure)
     return {"status": "logged_out"}
 
 
@@ -980,8 +1026,10 @@ def get_safety_status(
         db_size = 0
         db_path_str = settings.database_url
 
-    wal_row = db.execute(text("PRAGMA journal_mode;")).fetchone()
-    wal_mode = bool(wal_row and str(wal_row[0]).lower() == "wal")
+    wal_mode = False
+    if db.bind is not None and db.bind.dialect.name == "sqlite":
+        wal_row = db.execute(text("PRAGMA journal_mode;")).fetchone()
+        wal_mode = bool(wal_row and str(wal_row[0]).lower() == "wal")
     audit_count = db.scalar(select(func.count(AuditLog.id))) or 0
     backups = list_backups()
 

@@ -139,6 +139,7 @@ export interface HealthStatus {
   app_name: string;
   version: string;
   database_connected: boolean;
+  storage_writable?: boolean;
   ocr_backend: string;
   ocr_warmed: boolean;
 }

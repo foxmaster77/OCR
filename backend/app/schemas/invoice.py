@@ -10,6 +10,7 @@ class HealthResponse(BaseModel):
     app_name: str
     version: str
     database_connected: bool
+    storage_writable: bool = True
     ocr_backend: str
     ocr_warmed: bool = False
 

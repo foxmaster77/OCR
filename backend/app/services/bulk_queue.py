@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import logging
 from pathlib import Path
 import queue
 import threading
@@ -11,6 +12,8 @@ from app.models.entities import BulkJob, BulkJobItem
 from app.services.ingestion import compute_sha256, save_uploaded_file, validate_upload
 from app.services.invoice_pipeline import process_stored_document_into_invoice
 from app.services.ocr_engine import normalize_ocr_mode
+
+logger = logging.getLogger("pharma_ocr.bulk_queue")
 
 
 class BulkQueueManager:
@@ -182,7 +185,7 @@ class BulkQueueManager:
             try:
                 self._process_job(job_id)
             except Exception:
-                pass
+                logger.exception("Unhandled error in bulk job worker for job_id=%s", job_id)
             finally:
                 self._job_queue.task_done()
 

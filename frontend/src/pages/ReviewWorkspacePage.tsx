@@ -102,6 +102,8 @@ export function ReviewWorkspacePage({ userRole = "OPERATOR" }: { userRole?: User
 
   // Left document viewer state
   const [pageNum, setPageNum] = useState(1);
+  const [pageImageUrl, setPageImageUrl] = useState<string | null>(null);
+  const [pageImageError, setPageImageError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(100);
   const [showAllBoxes, setShowAllBoxes] = useState(false);
   const [activeHighlight, setActiveHighlight] = useState<HighlightBox | null>(null);
@@ -210,6 +212,37 @@ export function ReviewWorkspacePage({ userRole = "OPERATOR" }: { userRole?: User
   );
 
   const isLocked = invoice?.status === "APPROVED" || userRole === "AUDITOR";
+
+  useEffect(() => {
+    if (!invoice?.id) {
+      setPageImageUrl(null);
+      setPageImageError(null);
+      return;
+    }
+    const controller = new AbortController();
+    let activeObjectUrl: string | null = null;
+    setPageImageError(null);
+    setPageImageUrl(null);
+
+    void api
+      .fetchPageImageBlobUrl(invoice.id, pageNum, controller.signal)
+      .then((objectUrl) => {
+        activeObjectUrl = objectUrl;
+        setPageImageUrl(objectUrl);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setPageImageError(err instanceof Error ? err.message : "Failed to load invoice preview");
+        }
+      });
+
+    return () => {
+      controller.abort();
+      if (activeObjectUrl) {
+        URL.revokeObjectURL(activeObjectUrl);
+      }
+    };
+  }, [invoice?.id, pageNum]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -705,11 +738,17 @@ export function ReviewWorkspacePage({ userRole = "OPERATOR" }: { userRole?: User
 
           <div className="relative max-h-[75vh] flex-1 overflow-auto bg-slate-100 p-4 dark:bg-slate-950">
             <div className="relative mx-auto inline-block shadow-md" style={{ width: `${zoom}%`, minWidth: "280px" }}>
-              <img
-                src={`/api/invoices/${invoice.id}/pages/${pageNum}`}
-                alt={`Invoice page ${pageNum}`}
-                className="block h-auto w-full rounded bg-white"
-              />
+              {pageImageUrl ? (
+                <img
+                  src={pageImageUrl}
+                  alt={`Invoice page ${pageNum}`}
+                  className="block h-auto w-full rounded bg-white"
+                />
+              ) : (
+                <div className="flex min-h-[320px] items-center justify-center rounded bg-white p-6 text-xs text-slate-500 dark:bg-slate-900 dark:text-slate-400">
+                  {pageImageError || "Loading invoice preview..."}
+                </div>
+              )}
 
               {currentOcrPage && (
                 <svg

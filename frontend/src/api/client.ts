@@ -23,13 +23,76 @@ import type {
   UserRole,
 } from "../types/api";
 
+const rawBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
+export const API_BASE_URL = rawBaseUrl.trim().replace(/\/+$/, "");
+
+const TOKEN_STORAGE_KEY = "pharma_ocr_access_token";
+
+export function apiUrl(path: string): string {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return API_BASE_URL ? `${API_BASE_URL}${normalizedPath}` : normalizedPath;
+}
+
+export function getAccessToken(): string | null {
+  try {
+    return window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAccessToken(token: string | null): void {
+  try {
+    if (token) {
+      window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+}
+
+function buildAuthFetchInit(init?: RequestInit): RequestInit {
+  const headers = new Headers(init?.headers);
+  const token = getAccessToken();
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  return {
+    credentials: API_BASE_URL ? "include" : "same-origin",
+    ...init,
+    headers,
+  };
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { credentials: "same-origin", ...init });
+  const res = await fetch(apiUrl(path), buildAuthFetchInit(init));
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith("/api/auth/login") && !path.startsWith("/api/auth/setup")) {
+      setAccessToken(null);
+    }
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(err.detail || `Request failed (${res.status})`);
   }
   return res.json() as Promise<T>;
+}
+
+function parseFilenameFromDisposition(disposition: string | null, fallback: string): string {
+  if (!disposition) return fallback;
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      return utf8Match[1].trim();
+    }
+  }
+  const quotedMatch = disposition.match(/filename="([^"]+)"/i) || disposition.match(/filename=([^;]+)/i);
+  if (quotedMatch?.[1]) {
+    return quotedMatch[1].trim();
+  }
+  return fallback;
 }
 
 function qs(params: Record<string, string | number | undefined>): string {
@@ -45,20 +108,42 @@ function qs(params: Record<string, string | number | undefined>): string {
 
 export const api = {
   health: () => request<HealthStatus>("/api/health"),
-  authStatus: () => request<AuthStatusResponse>("/api/auth/status"),
-  setupAdmin: (payload: { username: string; full_name: string; password: string }) =>
-    request<AuthTokenResponse>("/api/auth/setup", {
+  authStatus: async () => {
+    const res = await request<AuthStatusResponse>("/api/auth/status");
+    if (!res.authenticated) {
+      setAccessToken(null);
+    }
+    return res;
+  },
+  setupAdmin: async (payload: { username: string; full_name: string; password: string }) => {
+    const res = await request<AuthTokenResponse>("/api/auth/setup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    }),
-  login: (payload: { username: string; password: string }) =>
-    request<AuthTokenResponse>("/api/auth/login", {
+    });
+    if (res.access_token) {
+      setAccessToken(res.access_token);
+    }
+    return res;
+  },
+  login: async (payload: { username: string; password: string }) => {
+    const res = await request<AuthTokenResponse>("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    }),
-  logout: () => request<{ status: string }>("/api/auth/logout", { method: "POST" }),
+    });
+    if (res.access_token) {
+      setAccessToken(res.access_token);
+    }
+    return res;
+  },
+  logout: async () => {
+    try {
+      return await request<{ status: string }>("/api/auth/logout", { method: "POST" });
+    } finally {
+      setAccessToken(null);
+    }
+  },
   listUsers: () => request<UserRecord[]>("/api/users"),
   createUser: (payload: { username: string; full_name: string; role: UserRole; password: string }) =>
     request<UserRecord>("/api/users", {
@@ -173,14 +258,56 @@ export const api = {
   listSuppliers: (search?: string) => request<SupplierRecord[]>(`/api/suppliers${qs({ search })}`),
   getBenchmark: () => request<BenchmarkReport>("/api/benchmark"),
   getSafetyStatus: () => request<SystemSafetyStatus>("/api/system/safety-status"),
-  backupDatabaseUrl: () => "/api/system/backup",
+  backupDatabaseUrl: () => apiUrl("/api/system/backup"),
   restoreDatabase: async (file: File) => {
     const form = new FormData();
     form.append("file", file);
     return request<RestoreResponse>("/api/system/restore", { method: "POST", body: form });
   },
   exportExcelUrl: (filters?: { status?: string; search?: string; date_from?: string; date_to?: string }) =>
-    `/api/reports/export/excel${qs(filters || {})}`,
+    apiUrl(`/api/reports/export/excel${qs(filters || {})}`),
   exportCsvUrl: (filters?: { status?: string; search?: string; date_from?: string; date_to?: string }) =>
-    `/api/reports/export/csv${qs(filters || {})}`,
+    apiUrl(`/api/reports/export/csv${qs(filters || {})}`),
+  fetchPageImageBlobUrl: async (invoiceId: number, pageNum: number, signal?: AbortSignal): Promise<string> => {
+    const res = await fetch(
+      apiUrl(`/api/invoices/${invoiceId}/pages/${pageNum}`),
+      buildAuthFetchInit({ signal })
+    );
+    if (!res.ok) {
+      if (res.status === 401) {
+        setAccessToken(null);
+      }
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(err.detail || `Failed to load page preview (${res.status})`);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+  downloadAuthorizedFile: async (pathOrUrl: string, fallbackFilename: string): Promise<void> => {
+    const targetUrl = pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")
+      ? pathOrUrl
+      : apiUrl(pathOrUrl);
+    const res = await fetch(targetUrl, buildAuthFetchInit());
+    if (!res.ok) {
+      if (res.status === 401) {
+        setAccessToken(null);
+      }
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(err.detail || `Download failed (${res.status})`);
+    }
+    const blob = await res.blob();
+    const filename = parseFilenameFromDisposition(res.headers.get("Content-Disposition"), fallbackFilename);
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = filename;
+      link.style.display = "none";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+    }
+  },
 };

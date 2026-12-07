@@ -1,11 +1,70 @@
 # PHARMA OCR — Installation, Operations & Deployment Guide
 
 **Version:** 0.1.0 (Enterprise Hardened)  
-**Platform:** Windows Workstation / Local Pharmacy Department Server (100% offline/local CPU execution)
+**Architectures:**
+- **Production Split Deployment:** React/Vite SPA on **Vercel** (`frontend/`) + FastAPI & PaddleOCR Docker service on **Railway** (`backend/`) with persistent Volume storage
+- **Local Workstation / LAN Pilot:** Windows PowerShell launcher (`start.ps1`) running local CPU execution
 
 ---
 
-## 1. Installation Instructions
+## 1. Production Deployment Architecture (Vercel + Railway)
+
+Vercel serverless functions have a 250 MB unzipped bundle limit (`LAMBDA_SIZE_EXCEEDED`), short execution timeouts, and ephemeral filesystems—making them incompatible with PaddlePaddle + PaddleOCR (~1.37 GB Python environment, ~2.4 GB peak inference RAM, persistent SQLite/file storage, and sequential background bulk queues).
+
+To deploy reliably without compromising OCR accuracy or disabling any features, the repository is separated into two independent deployables:
+- **Frontend (`frontend/`) -> Vercel:** Static React + Vite + TypeScript SPA communicating directly with the Railway API via `VITE_API_BASE_URL` and cross-origin `Authorization: Bearer` tokens (plus optional `SameSite=None; Secure` cookies).
+- **Backend (`backend/`) -> Railway (Docker):** Containerized Python `3.12.7` + FastAPI + `PaddlePaddle 3.3.1` + `PaddleOCR 3.8.0` running with `--workers 1` and a persistent Railway Volume mounted at `/data`.
+
+### Step A: Deploy Backend to Railway (Docker + Persistent Volume)
+
+1. **Create a new Railway project** from the GitHub repository (`foxmaster77/OCR`, deployment branch).
+2. **Set Service Root Directory:**
+   - In Railway Service **Settings -> Source -> Root Directory**, set `/backend`.
+   - Railway will automatically use `backend/railway.toml`, `backend/Dockerfile`, and `backend/.dockerignore`.
+3. **Attach a Persistent Volume:**
+   - Add a **Railway Volume** to the backend service and mount it at **`/data`**.
+   - **Recommended Resources:** At least **4 GB RAM** (PaddleOCR CPU inference peaks around ~2.5 GB RSS) and **1 replica** (`numReplicas = 1` in `backend/railway.toml`).
+4. **Configure Railway Environment Variables** (see `backend/.env.example`):
+   ```env
+   PHARMA_OCR_DATA_DIR=/data
+   PHARMA_OCR_CORS_ORIGINS=https://your-vercel-app.vercel.app
+   PHARMA_OCR_COOKIE_SAMESITE=none
+   PHARMA_OCR_COOKIE_SECURE=true
+   PHARMA_OCR_TRUST_PROXY_HEADERS=true
+   PHARMA_OCR_WARMUP_ON_STARTUP=true
+   PHARMA_OCR_DEFAULT_OCR_MODE=adaptive
+   PHARMA_OCR_OCR_CPU_THREADS=8
+   PHARMA_OCR_OCR_RECOGNITION_BATCH_SIZE=1
+   PHARMA_OCR_LOG_LEVEL=INFO
+   ```
+   - Add your Vercel production URL (and custom domain if applicable, comma-separated without trailing slashes) to `PHARMA_OCR_CORS_ORIGINS`.
+   - If you want Vercel preview URLs allowed as well, set `PHARMA_OCR_CORS_ORIGIN_REGEX=^https://.*\.vercel\.app$`.
+   - Optional first-boot admin automation (only runs when the database has zero users; remove after first boot): `PHARMA_OCR_BOOTSTRAP_ADMIN_USER`, `PHARMA_OCR_BOOTSTRAP_ADMIN_NAME`, `PHARMA_OCR_BOOTSTRAP_ADMIN_PASSWORD`.
+5. **Verify Backend Health:**
+   - Railway probes `GET /api/health` (`healthcheckPath = "/api/health"`).
+   - Confirm `https://<your-backend>.up.railway.app/api/health` returns HTTP `200` with `"status": "ok"`, `"database_connected": true`, `"storage_writable": true`, and `"ocr_backend": "paddleocr+pdfplumber"`.
+
+### Step B: Deploy Frontend to Vercel (Static Vite SPA)
+
+1. **Create a new Vercel project** importing the same GitHub repository.
+2. **Set Root Directory (Recommended):**
+   - In Vercel **Settings -> General -> Root Directory**, set `frontend` (Framework Preset: **Vite**).
+   - *(Failsafe: Root `vercel.json` and `.vercelignore` also prevent `backend/` from ever being uploaded or built as Python Lambdas even if Root Directory is left at `.`.)*
+3. **Configure Vercel Environment Variable:**
+   ```env
+   VITE_API_BASE_URL=https://<your-backend>.up.railway.app
+   ```
+   - Do **not** include a trailing slash.
+   - Redeploy Vercel after setting or changing `VITE_API_BASE_URL` (Vite injects `VITE_*` variables at build time).
+4. **Post-Deployment Verification:**
+   - Open `https://<your-vercel-app>.vercel.app`.
+   - Confirm the **Initial administrator setup** screen (or Department sign in) loads and connects cleanly (`API OK · DB Connected` in the sidebar/status).
+   - Update Railway `PHARMA_OCR_CORS_ORIGINS` with the exact final Vercel URL if it changed, then redeploy/restart Railway.
+   - Upload a test invoice across **Rapid**, **Adaptive**, and **Precision** modes, verify page preview rendering in `/review/:id`, and verify Excel/CSV/DB backup downloads in `/reports`.
+
+---
+
+## 2. Local Installation Instructions (Windows Workstation)
 
 ### Prerequisites
 - **Python 3.12+** (tested on `3.12.7`)

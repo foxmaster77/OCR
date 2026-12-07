@@ -19,6 +19,7 @@ frontend/e2e/.runtime.json
 *.sqlite
 *.sqlite3
 *.tsbuildinfo
+backend/data/
 backend/data/uploads/
 backend/data/processed/
 backend/data/backups/
@@ -26,10 +27,17 @@ backend/data/real_eval/
 backend/data/.session_secret
 backend/data/*.db
 
-# Logs & OS
+# Secrets, Certificates & Deployment Local State
 *.log
+*.pem
+*.key
+*.crt
 .DS_Store
 Thumbs.db
+.vercel/
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example

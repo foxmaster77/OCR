@@ -1,0 +1,15 @@
+# Never upload Python backend, OCR models, local databases, or QA artifacts to Vercel
+backend/
+artifacts/
+.venv/
+venv/
+__pycache__/
+*.py
+*.pyc
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+start.ps1
+*.md
+!frontend/README.md
