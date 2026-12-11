@@ -1,6 +1,14 @@
 {
-  "processing_method": "paddleocr",
-  "duration_ms": 75760,
+  "processing_method": "paddleocr_adaptive",
+  "duration_ms": 41004,
+  "ocr_mode": "adaptive",
+  "stage_timings_ms": {
+    "pdf_extract_ms": 0,
+    "decode_ms": 38,
+    "preprocess_ms": 825,
+    "ocr_infer_ms": 40101,
+    "table_reconstruct_ms": 0
+  },
   "warnings": [
     "Orientation corrected (270\u00b0 detected -> rotated preview upright)."
   ],
@@ -10,11 +18,18 @@
       "width": 1400,
       "height": 1000,
       "raw_text": "MEDLIFE HEALTHCARE DISTRIBUTORS  TAX INVOICE\nGSTIN: 27AADCM4120F1Z5 | PO Ref: PO-9981  Invoice No: INV-2026-042\nDate: 04/12/2026\nProduct Name  HSN  Batch  Expiry  Qty  MRP  Rate  Amount\nAmoxicillin 500mg Cap  3004  AMX884  10/2027  20  180.00  135.00  2700.00\nAzithromycin 250mg Tab  3004  AZT219  08/2027  10  140.00  105.00  1050.00\nTaxable Amount: 3750.00\nCGST 6%: 225.00 SGST 6%: 225.00\nGrand Total: Rs 4200.00",
-      "mean_confidence": 0.9988,
-      "processing_method": "paddleocr",
-      "preprocessing_profile": "standard",
+      "mean_confidence": 0.998,
+      "processing_method": "paddleocr_adaptive",
+      "preprocessing_profile": "contrast",
+      "ocr_mode": "adaptive",
       "skew_angle_deg": 0.0,
       "orientation_corrected_deg": 90,
+      "stage_timings_ms": {
+        "decode_ms": 38,
+        "preprocess_ms": 825,
+        "ocr_infer_ms": 40101,
+        "table_reconstruct_ms": 0
+      },
       "blocks": [
         {
           "text": "MEDLIFE HEALTHCARE DISTRIBUTORS",
@@ -24,7 +39,8 @@
             595.0,
             72.0
           ],
-          "confidence": 0.9955
+          "confidence": 0.989,
+          "layout_bbox": null
         },
         {
           "text": "TAX INVOICE",
@@ -34,7 +50,8 @@
             1099.0,
             72.0
           ],
-          "confidence": 0.999
+          "confidence": 0.9994,
+          "layout_bbox": null
         },
         {
           "text": "GSTIN: 27AADCM4120F1Z5 | PO Ref: PO-9981",
@@ -44,7 +61,8 @@
             486.0,
             102.0
           ],
-          "confidence": 0.9889
+          "confidence": 0.9895,
+          "layout_bbox": null
         },
         {
           "text": "Invoice No: INV-2026-042",
@@ -54,7 +72,8 @@
             1171.0,
             105.0
           ],
-          "confidence": 0.9997
+          "confidence": 0.9999,
+          "layout_bbox": null
         },
         {
           "text": "Date: 04/12/2026",
@@ -64,7 +83,8 @@
             1087.0,
             133.0
           ],
-          "confidence": 0.9952
+          "confidence": 0.9782,
+          "layout_bbox": null
         },
         {
           "text": "Product Name",
@@ -74,7 +94,8 @@
             190.0,
             229.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "HSN",
@@ -84,7 +105,8 @@
             434.0,
             230.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "Batch",
@@ -94,7 +116,8 @@
             562.0,
             230.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "Expiry",
@@ -104,7 +127,8 @@
             717.0,
             236.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "Qty",
@@ -114,7 +138,8 @@
             834.0,
             235.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "MRP",
@@ -124,7 +149,8 @@
             945.0,
             230.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "Rate",
@@ -134,7 +160,8 @@
             1073.0,
             230.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "Amount",
@@ -144,7 +171,8 @@
             1245.0,
             230.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "Amoxicillin 500mg Cap",
@@ -154,17 +182,19 @@
             263.0,
             299.0
           ],
-          "confidence": 0.9999
+          "confidence": 0.9999,
+          "layout_bbox": null
         },
         {
           "text": "3004",
           "bbox": [
-            387.0,
+            386.0,
             273.0,
             437.0,
             296.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "AMX884",
@@ -174,7 +204,8 @@
             587.0,
             297.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "10/2027",
@@ -184,7 +215,8 @@
             732.0,
             296.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "20",
@@ -194,7 +226,8 @@
             825.0,
             297.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "180.00",
@@ -204,7 +237,8 @@
             962.0,
             296.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "135.00",
@@ -214,7 +248,8 @@
             1092.0,
             296.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "2700.00",
@@ -224,7 +259,8 @@
             1246.0,
             295.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "Azithromycin 250mg Tab",
@@ -234,7 +270,8 @@
             279.0,
             396.0
           ],
-          "confidence": 0.9999
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "3004",
@@ -244,7 +281,8 @@
             436.0,
             396.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "AZT219",
@@ -254,17 +292,19 @@
             581.0,
             395.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "08/2027",
           "bbox": [
             656.0,
-            374.0,
+            373.0,
             731.0,
             395.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "10",
@@ -274,7 +314,8 @@
             824.0,
             396.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "140.00",
@@ -284,7 +325,8 @@
             962.0,
             396.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "105.00",
@@ -294,7 +336,8 @@
             1092.0,
             396.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "1050.00",
@@ -304,17 +347,19 @@
             1247.0,
             396.0
           ],
-          "confidence": 1.0
+          "confidence": 1.0,
+          "layout_bbox": null
         },
         {
           "text": "Taxable Amount: 3750.00",
           "bbox": [
-            877.0,
-            519.0,
-            1129.0,
-            542.0
+            878.0,
+            521.0,
+            1128.0,
+            541.0
           ],
-          "confidence": 0.998
+          "confidence": 0.9927,
+          "layout_bbox": null
         },
         {
           "text": "CGST 6%: 225.00 SGST 6%: 225.00",
@@ -324,7 +369,8 @@
             1245.0,
             578.0
           ],
-          "confidence": 0.9919
+          "confidence": 0.9913,
+          "layout_bbox": null
         },
         {
           "text": "Grand Total: Rs 4200.00",
@@ -334,7 +380,8 @@
             1191.0,
             623.0
           ],
-          "confidence": 0.9929
+          "confidence": 0.9962,
+          "layout_bbox": null
         }
       ],
       "tables": [

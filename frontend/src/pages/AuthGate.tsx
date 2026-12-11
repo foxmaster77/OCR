@@ -5,10 +5,11 @@ import type { UserRecord } from "../types/api";
 
 interface AuthGateProps {
   setupRequired: boolean;
+  backendUnavailable?: boolean;
   onAuthenticated: (user: UserRecord) => void;
 }
 
-export function AuthGate({ setupRequired, onAuthenticated }: AuthGateProps) {
+export function AuthGate({ setupRequired, backendUnavailable = false, onAuthenticated }: AuthGateProps) {
   const [username, setUsername] = useState("");
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
@@ -53,6 +54,21 @@ export function AuthGate({ setupRequired, onAuthenticated }: AuthGateProps) {
             ? "Create the first local department Administrator account. No default passwords exist in code."
             : "Sign in with your assigned department credentials. All sessions expire automatically and execute locally."}
         </p>
+
+        {backendUnavailable && (
+          <div
+            role="status"
+            className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+          >
+            <div className="font-semibold">Local FastAPI + PaddleOCR Backend Not Connected</div>
+            <p className="mt-1">
+              This static web UI requires the local Python backend for OCR, authentication, and SQLite storage. Launch{" "}
+              <code className="rounded bg-amber-100 px-1 py-0.5 dark:bg-amber-900/60">.\start.ps1</code> on Windows and open{" "}
+              <code className="rounded bg-amber-100 px-1 py-0.5 dark:bg-amber-900/60">http://localhost:5173</code>, or
+              configure <code className="rounded bg-amber-100 px-1 py-0.5 dark:bg-amber-900/60">/api/(.*)</code> rewrites to a running backend.
+            </p>
+          </div>
+        )}
 
         {error && (
           <div

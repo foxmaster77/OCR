@@ -1,0 +1,9 @@
+{
+  "kind": "real",
+  "documents": [{
+    "id": "doc-001", "supplier": "supplier-001", "layout": "layout-001",
+    "document": "documents/doc-001.pdf", "label": "labels/doc-001.gt.json",
+    "authorized": false, "anonymized": false, "verified": false,
+    "annotator": "", "verifier": ""
+  }]
+}

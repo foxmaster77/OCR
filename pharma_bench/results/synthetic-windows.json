@@ -1,0 +1,1035 @@
+{
+  "protocol": 1,
+  "kind": "synthetic",
+  "split": "validation",
+  "corpus_sha256": "713533c06b411dd7dea757f7d15b213d29628e1ceeadc15973c4d21fc32f71b5",
+  "documents": 2,
+  "suppliers": 2,
+  "layouts": 2,
+  "timeout_s": 300,
+  "hardware": {
+    "cpu": "AMD Ryzen 7 5800H with Radeon Graphics",
+    "physical_cores": 8,
+    "logical_cpus": 16,
+    "ram_bytes": 16518230016,
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "python": "3.12.7",
+  "versions": {
+    "paddleocr": "3.8.0",
+    "paddlepaddle": "3.3.1",
+    "paddlex": "3.8.0",
+    "pdfplumber": "0.11.11",
+    "psutil": "7.2.2",
+    "reportlab": "5.1.3",
+    "pillow": "13.0.0",
+    "opencv": "4.10.0"
+  },
+  "engines": {
+    "pharma-adaptive": {
+      "status": "completed",
+      "evaluated": 2,
+      "failures": {},
+      "cer": 0.0,
+      "wer": 0.0,
+      "field_exact": 1.0,
+      "complete_row_accuracy": 1.0,
+      "critical_error_rate": 0.0,
+      "row_opportunities": 2,
+      "critical_opportunities": 12,
+      "character_units": 347,
+      "word_units": 51,
+      "fields": {
+        "invoice_number": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "grand_total": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "product_name": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "batch_number": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "expiry_date": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "quantity": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "purchase_rate": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "line_amount": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        }
+      },
+      "by_format": {
+        ".pdf": {
+          "documents": 1,
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_exact": 1.0,
+          "complete_row_accuracy": 1.0,
+          "critical_error_rate": 0.0,
+          "row_opportunities": 1,
+          "critical_opportunities": 6,
+          "character_units": 160,
+          "word_units": 24,
+          "fields": {
+            "invoice_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "grand_total": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "product_name": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "batch_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "expiry_date": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "quantity": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "purchase_rate": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "line_amount": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            }
+          }
+        },
+        ".png": {
+          "documents": 1,
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_exact": 1.0,
+          "complete_row_accuracy": 1.0,
+          "critical_error_rate": 0.0,
+          "row_opportunities": 1,
+          "critical_opportunities": 6,
+          "character_units": 187,
+          "word_units": 27,
+          "fields": {
+            "invoice_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "grand_total": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "product_name": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "batch_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "expiry_date": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "quantity": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "purchase_rate": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "line_amount": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            }
+          }
+        }
+      },
+      "median_ms": 12173.31,
+      "p95_ms": 22801.64,
+      "peak_mib": 1279.43,
+      "correction_samples": 0,
+      "median_human_correction_s": null
+    },
+    "pharma-rapid": {
+      "status": "completed",
+      "evaluated": 2,
+      "failures": {},
+      "cer": 0.0,
+      "wer": 0.0,
+      "field_exact": 1.0,
+      "complete_row_accuracy": 1.0,
+      "critical_error_rate": 0.0,
+      "row_opportunities": 2,
+      "critical_opportunities": 12,
+      "character_units": 347,
+      "word_units": 51,
+      "fields": {
+        "invoice_number": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "grand_total": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "product_name": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "batch_number": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "expiry_date": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "quantity": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "purchase_rate": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "line_amount": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        }
+      },
+      "by_format": {
+        ".pdf": {
+          "documents": 1,
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_exact": 1.0,
+          "complete_row_accuracy": 1.0,
+          "critical_error_rate": 0.0,
+          "row_opportunities": 1,
+          "critical_opportunities": 6,
+          "character_units": 160,
+          "word_units": 24,
+          "fields": {
+            "invoice_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "grand_total": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "product_name": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "batch_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "expiry_date": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "quantity": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "purchase_rate": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "line_amount": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            }
+          }
+        },
+        ".png": {
+          "documents": 1,
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_exact": 1.0,
+          "complete_row_accuracy": 1.0,
+          "critical_error_rate": 0.0,
+          "row_opportunities": 1,
+          "critical_opportunities": 6,
+          "character_units": 187,
+          "word_units": 27,
+          "fields": {
+            "invoice_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "grand_total": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "product_name": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "batch_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "expiry_date": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "quantity": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "purchase_rate": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "line_amount": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            }
+          }
+        }
+      },
+      "median_ms": 10370.32,
+      "p95_ms": 19150.45,
+      "peak_mib": 940.97,
+      "correction_samples": 0,
+      "median_human_correction_s": null
+    },
+    "paddle": {
+      "status": "completed",
+      "evaluated": 2,
+      "failures": {},
+      "cer": 0.3919308357348703,
+      "wer": 0.47058823529411764,
+      "field_exact": 0.5625,
+      "complete_row_accuracy": 0.5,
+      "critical_error_rate": 0.4166666666666667,
+      "row_opportunities": 2,
+      "critical_opportunities": 12,
+      "character_units": 347,
+      "word_units": 51,
+      "fields": {
+        "invoice_number": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "grand_total": {
+          "total": 2,
+          "exact": 2,
+          "missing": 0,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 1.0
+        },
+        "product_name": {
+          "total": 2,
+          "exact": 1,
+          "missing": 0,
+          "wrong": 1,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "batch_number": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "expiry_date": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "quantity": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "purchase_rate": {
+          "total": 2,
+          "exact": 1,
+          "missing": 0,
+          "wrong": 1,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "line_amount": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        }
+      },
+      "by_format": {
+        ".pdf": {
+          "documents": 1,
+          "cer": 0.85,
+          "wer": 1.0,
+          "field_exact": 0.125,
+          "complete_row_accuracy": 0.0,
+          "critical_error_rate": 0.8333333333333334,
+          "row_opportunities": 1,
+          "critical_opportunities": 6,
+          "character_units": 160,
+          "word_units": 24,
+          "fields": {
+            "invoice_number": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "grand_total": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "product_name": {
+              "total": 1,
+              "exact": 0,
+              "missing": 0,
+              "wrong": 1,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "batch_number": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "expiry_date": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "quantity": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "purchase_rate": {
+              "total": 1,
+              "exact": 0,
+              "missing": 0,
+              "wrong": 1,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "line_amount": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            }
+          }
+        },
+        ".png": {
+          "documents": 1,
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_exact": 1.0,
+          "complete_row_accuracy": 1.0,
+          "critical_error_rate": 0.0,
+          "row_opportunities": 1,
+          "critical_opportunities": 6,
+          "character_units": 187,
+          "word_units": 27,
+          "fields": {
+            "invoice_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "grand_total": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "product_name": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "batch_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "expiry_date": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "quantity": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "purchase_rate": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "line_amount": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            }
+          }
+        }
+      },
+      "median_ms": 27845.17,
+      "p95_ms": 32075.48,
+      "peak_mib": 1941.44,
+      "correction_samples": 0,
+      "median_human_correction_s": null
+    },
+    "embedded-pdf": {
+      "status": "completed",
+      "evaluated": 2,
+      "failures": {},
+      "cer": 0.5389048991354467,
+      "wer": 0.5294117647058824,
+      "field_exact": 0.5,
+      "complete_row_accuracy": 0.5,
+      "critical_error_rate": 0.5,
+      "row_opportunities": 2,
+      "critical_opportunities": 12,
+      "character_units": 347,
+      "word_units": 51,
+      "fields": {
+        "invoice_number": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "grand_total": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "product_name": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "batch_number": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "expiry_date": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "quantity": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "purchase_rate": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        },
+        "line_amount": {
+          "total": 2,
+          "exact": 1,
+          "missing": 1,
+          "wrong": 0,
+          "extra": 0,
+          "accuracy": 0.5
+        }
+      },
+      "by_format": {
+        ".pdf": {
+          "documents": 1,
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_exact": 1.0,
+          "complete_row_accuracy": 1.0,
+          "critical_error_rate": 0.0,
+          "row_opportunities": 1,
+          "critical_opportunities": 6,
+          "character_units": 160,
+          "word_units": 24,
+          "fields": {
+            "invoice_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "grand_total": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "product_name": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "batch_number": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "expiry_date": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "quantity": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "purchase_rate": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            },
+            "line_amount": {
+              "total": 1,
+              "exact": 1,
+              "missing": 0,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 1.0
+            }
+          }
+        },
+        ".png": {
+          "documents": 1,
+          "cer": 1.0,
+          "wer": 1.0,
+          "field_exact": 0.0,
+          "complete_row_accuracy": 0.0,
+          "critical_error_rate": 1.0,
+          "row_opportunities": 1,
+          "critical_opportunities": 6,
+          "character_units": 187,
+          "word_units": 27,
+          "fields": {
+            "invoice_number": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "grand_total": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "product_name": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "batch_number": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "expiry_date": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "quantity": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "purchase_rate": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            },
+            "line_amount": {
+              "total": 1,
+              "exact": 0,
+              "missing": 1,
+              "wrong": 0,
+              "extra": 0,
+              "accuracy": 0.0
+            }
+          }
+        }
+      },
+      "median_ms": 1565.95,
+      "p95_ms": 1590.89,
+      "peak_mib": 90.9,
+      "correction_samples": 0,
+      "median_human_correction_s": null
+    },
+    "tesseract": {
+      "status": "unavailable",
+      "reason": "Tesseract executable unavailable",
+      "evaluated": 0
+    },
+    "paddle-vl": {
+      "status": "unavailable",
+      "reason": "Local native VL model, layout model or version unspecified",
+      "evaluated": 0
+    }
+  },
+  "source_sha256": "186c87ba19d2445bde4ee58a61cc3f610e3a0c7a85d9adae62c198b6bc7462b4",
+  "cached_model_files": {
+    "PP-OCRv6_medium_det/inference.json": "0f1a7ec35da36173529c7a60238b7f7919e3831929c3f700ad90ad4896adecd5",
+    "PP-OCRv6_medium_det/inference.pdiparams": "85218d2e3d98f5a21c58b4220627be923a97aee5db3cc71f39536ab31ac53960",
+    "PP-OCRv6_medium_det/inference.yml": "7298d5ead546584af2504d03355f881ac7a7bc0eb1e282d3e159277c1d0af871",
+    "PP-OCRv6_medium_rec/inference.json": "0b2e25e990bd072f1bf77d59d67d508bce6c4bd44af6624e0fb27d6da2cd00e8",
+    "PP-OCRv6_medium_rec/inference.pdiparams": "1b01c79a914587933f615569e75de54f2e638ebb5d3f3b3c1b38c24ede8c7319",
+    "PP-OCRv6_medium_rec/inference.yml": "991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129",
+    "PP-LCNet_x1_0_doc_ori/inference.json": "3580978602f309c3554508dd85d4fe09b73a7e0d80d7f9e63258f5b72c390c69",
+    "PP-LCNet_x1_0_doc_ori/inference.pdiparams": "e8d6e7c5d264507e40e58a655779059d616b20d7441ea22047d829eb3931989c",
+    "PP-LCNet_x1_0_doc_ori/inference.yml": "9e195eb729a8173588cd0e8a852c8b373aa606e79e77b4ac7d8346f5426caf26",
+    "PP-LCNet_x1_0_textline_ori/inference.json": "b81929eeaff8e52db0fafb49c9fbfc5bc0572f81641fe0179cc52096323fb4d4",
+    "PP-LCNet_x1_0_textline_ori/inference.pdiparams": "0de2bcf996cf553e2b848dd7b1769dafffc6917b1ccdf55c1d8efe7909fbf743",
+    "PP-LCNet_x1_0_textline_ori/inference.yml": "8d5120d0e1a30a9df7ed46aa9119da3796ed066777089d1c1d705f132d5e90f9"
+  },
+  "settings": {
+    "ocr_cpu_threads": 8,
+    "ocr_recognition_batch_size": 1,
+    "pdf_render_scale": 2.0,
+    "max_preprocess_side": 2200,
+    "max_image_pixels": 40000000,
+    "ocr_timeout_seconds": 180
+  }
+}

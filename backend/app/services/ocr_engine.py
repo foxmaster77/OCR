@@ -296,7 +296,7 @@ class OcrEngineManager:
             use_textline_ori = True
             det_limit = None
 
-        prep = preprocess_for_ocr(img_path, profile=initial_profile, max_side=max_side)
+        prep = preprocess_for_ocr(img_path, profile=initial_profile, max_side=max_side, report_quality=False)
         timings["decode_ms"] += prep.decode_ms
         timings["preprocess_ms"] += prep.preprocess_ms
 
@@ -316,7 +316,7 @@ class OcrEngineManager:
             rot_deg = (360 - doc_angle) % 360
             rotate_image_file_90(img_path, rot_deg)
             corrected_deg = rot_deg
-            prep = preprocess_for_ocr(img_path, profile=initial_profile, max_side=max_side)
+            prep = preprocess_for_ocr(img_path, profile=initial_profile, max_side=max_side, report_quality=False)
             timings["decode_ms"] += prep.decode_ms
             timings["preprocess_ms"] += prep.preprocess_ms
             t_inf2 = time.perf_counter()
@@ -344,7 +344,7 @@ class OcrEngineManager:
                 temp_path = img_path.with_suffix(".rot_tmp.png")
                 cv2.imwrite(str(temp_path), cand_img)
                 try:
-                    cand_prep = preprocess_for_ocr(temp_path, profile=initial_profile, max_side=max_side)
+                    cand_prep = preprocess_for_ocr(temp_path, profile=initial_profile, max_side=max_side, report_quality=False)
                     timings["decode_ms"] += cand_prep.decode_ms
                     timings["preprocess_ms"] += cand_prep.preprocess_ms
                     t_rot = time.perf_counter()

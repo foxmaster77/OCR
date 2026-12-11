@@ -35,6 +35,7 @@ export function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [authState, setAuthState] = useState<AuthStatusResponse | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [backendUnavailable, setBackendUnavailable] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
 
   useEffect(() => {
@@ -45,8 +46,14 @@ export function App() {
     void api.health().then(setHealth).catch(() => setHealth(null));
     void api
       .authStatus()
-      .then(setAuthState)
-      .catch(() => setAuthState({ setup_required: false, authenticated: false, user: null }))
+      .then((res) => {
+        setBackendUnavailable(false);
+        setAuthState(res);
+      })
+      .catch(() => {
+        setBackendUnavailable(true);
+        setAuthState({ setup_required: false, authenticated: false, user: null });
+      })
       .finally(() => setAuthLoading(false));
   }, []);
 
@@ -76,6 +83,7 @@ export function App() {
     return (
       <AuthGate
         setupRequired={Boolean(authState?.setup_required)}
+        backendUnavailable={backendUnavailable}
         onAuthenticated={handleAuthenticated}
       />
     );
