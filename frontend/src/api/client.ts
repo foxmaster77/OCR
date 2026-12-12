@@ -27,7 +27,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { credentials: "same-origin", ...init });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || `Request failed (${res.status})`);
+    const detail = err?.detail;
+    if (typeof detail === "string" && detail) throw new Error(detail);
+    if (Array.isArray(detail)) {
+      const messages = detail.flatMap(issue => {
+        if (typeof issue?.msg !== "string") return [];
+        const field = Array.isArray(issue.loc) ? issue.loc.filter((part: unknown) => part !== "body").join(".") : "";
+        return [field ? `${field}: ${issue.msg}` : issue.msg];
+      });
+      if (messages.length) throw new Error(messages.join("; "));
+    }
+    throw new Error(`Request failed (${res.status})`);
   }
   return res.json() as Promise<T>;
 }
