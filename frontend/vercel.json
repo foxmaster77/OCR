@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://context-height-post-crimes.trycloudflare.com/api/:path*"
+      "destination": "https://campus-corp-hitachi-sending.trycloudflare.com/api/:path*"
     },
     {
       "source": "/((?!api/).*)",
