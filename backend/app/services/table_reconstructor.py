@@ -54,6 +54,10 @@ FOOTER_STOP_WORDS = (
     "authorized signatory",
     "amount in words",
     "bank details",
+    "billing notes",
+    "payable amount",
+    "gross amount",
+    "net amt",
 )
 
 
@@ -153,6 +157,8 @@ def merge_horizontal_phrases(line: list[Any], gap_factor: float = 1.15, header_m
             c_low = blk.text.strip().lower()
             # Never merge two distinct column heads unless second word is a modifier (No/Name/Date/Amount/Qty)
             if p_low in STANDALONE_COL_HEADS and c_low in STANDALONE_COL_HEADS and c_low not in MULTIWORD_HEADER_SECOND_WORDS:
+                should_merge = False
+            if c_low in {"qty", "quantity"} and p_low in {"exp", "expiry", "batch", "pack", "hsn", "mrp", "mfg"}:
                 should_merge = False
             # Also don't merge 'Scheme' + 'Rate' or 'Qty' + 'Rate'
             if p_low in {"scheme", "free", "bonus", "qty", "mrp", "hsn", "batch", "exp", "expiry"} and c_low == "rate":
@@ -306,6 +312,19 @@ def reconstruct_page_tables_rich(
         header_bboxes = [list(b.bbox) for b in header_line]
         col_intervals = _compute_col_intervals(header_line, page_width)
         body_lines = lines[header_idx + 1 :]
+        # Fold a second header row (EXP / DATE, GST / RATE, TOTAL / AMT)
+        # only when multiple aligned modifiers agree and no data is present.
+        if body_lines and len(body_lines[0]) >= 2:
+            modifiers = body_lines[0]
+            indices = [_assign_block_to_column(b, col_intervals) for b in modifiers]
+            if len(set(indices)) == len(indices) and all(
+                b.text.strip().lower().rstrip(".") in MULTIWORD_HEADER_SECOND_WORDS | {"unit"}
+                for b in modifiers
+            ):
+                for idx, block in zip(indices, modifiers):
+                    headers[idx] += " " + block.text.strip()
+                    header_bboxes[idx] = _merge_bbox([header_bboxes[idx], block.bbox])
+                body_lines = body_lines[1:]
     elif inherited_headers and inherited_intervals:
         headers = list(inherited_headers)
         header_bboxes = [None for _ in headers]
@@ -327,9 +346,9 @@ def reconstruct_page_tables_rich(
         if len(line) == 1 and len(line[0].text.strip()) <= 1:
             continue
 
-        line_phrases = merge_horizontal_phrases(line, gap_factor=0.75, header_mode=False)
+        # Assign before joining words so neighbouring numeric cells stay separate.
         buckets: list[list[Any]] = [[] for _ in col_intervals]
-        for block in line_phrases:
+        for block in line:
             col_idx = _assign_block_to_column(block, col_intervals)
             buckets[col_idx].append(block)
 

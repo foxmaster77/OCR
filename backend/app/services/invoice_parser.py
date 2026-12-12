@@ -167,7 +167,7 @@ def parse_invoice_date(raw: str | None, date_order: str = "DMY") -> tuple[date |
     """Parse common Indian & ISO invoice date strings; returns (date, is_ambiguous)."""
     if not raw:
         return None, False
-    s = " ".join(str(raw).strip().split())
+    s = re.sub(r"\s*([./-])\s*", r"\1", " ".join(str(raw).strip().split()))
 
     # ISO YYYY-MM-DD or YYYY/MM/DD
     m_iso = re.search(r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b", s)
@@ -224,7 +224,7 @@ def parse_expiry_precision(raw: str | None) -> tuple[str | None, str | None]:
     """
     if not raw:
         return None, None
-    s = " ".join(str(raw).strip().split())
+    s = re.sub(r"\s*([./-])\s*", r"\1", " ".join(str(raw).strip().split()))
 
     # Full date DD/MM/YYYY or YYYY-MM-DD
     m_iso = re.fullmatch(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", s)
@@ -279,6 +279,14 @@ def _classify_header_column(header_text: str, overrides: dict[str, str] | None =
             if k.lower() in h_clean:
                 return v, None
 
+    if re.fullmatch(r"exp\.?\s*(?:date|dt)\.?", h_clean):
+        return "expiry_date", None
+    if re.fullmatch(r"(?:gst|tax)\s*(?:rate|%)", h_clean):
+        return "tax_percent", None
+    if re.fullmatch(r"(?:disc(?:ount)?\.?|[ics]?gst|tax)\s*(?:amt\.?|amount)", h_clean):
+        return None, None  # Monetary amounts must never populate percentage fields.
+    if re.fullmatch(r"taxable(?:\s*(?:amt\.?|amount|value))?", h_clean):
+        return "taxable_line", None
     if any(k in h_clean for k in ("f.qty", "free qty", "free", "scheme", "bonus")):
         return "free_quantity", None
     if any(k in h_clean for k in ("mfg date", "mfg.dt", "mfg dt", "mfd")):
@@ -403,9 +411,9 @@ def parse_pharmacy_invoice(
     address_boxes: list[list[float]] = []
     payment_lines: list[str] = []
 
-    inv_no_re = re.compile(r"\b(?:Tax\s*)?(?:Invoice|Inv|Bill|Doc)\s*(?:No\.?|Number|#)\s*[:\-]?", re.IGNORECASE)
+    inv_no_re = re.compile(r"\b(?:Tax\s*)?(?:Invoice|Inv|Bill|Doc)\.?\s*(?:Number\b|No\b\.?|#)\s*[:\-]?", re.IGNORECASE)
     inv_dt_re = re.compile(r"\b(?:Invoice|Inv|Bill)?\s*Date\s*[:\-]?", re.IGNORECASE)
-    po_re = re.compile(r"\b(?:P\.?O\.?\s*(?:No\.?|Ref\.?|Number)?|Purchase\s*Order(?:\s*No\.?)?|Order\s*No\.?)\s*[:\-]?", re.IGNORECASE)
+    po_re = re.compile(r"\b(?:P\.?O\b\.?\s*(?:Number|No\.?|Ref\.?)?|Purchase\s*Order(?:\s*No\.?)?|Order\s*No\.?)\s*[:\-]?", re.IGNORECASE)
 
     ignore_title_re = re.compile(
         r"^(?:TAX\s+INVOICE|GST\s+INVOICE|INVOICE|ORIGINAL\s+FOR\s+RECIPIENT|DUPLICATE|CASH\s+MEMO|BILL\s+OF\s+SUPPLY)$",
@@ -420,6 +428,11 @@ def parse_pharmacy_invoice(
             table_start_y = min(b.bbox[1] for b in line)
             break
 
+    buyer_section = False
+    non_supplier = re.compile(
+        r"^(?:sold by|supplier|seller|ship to|bill to|patient|doctor|contact|address|registered address|"
+        r"dl\s*(?:no|number)|fssai|cin|pan|gst(?:in)?|mob(?:ile)?|phone|email|formerly|page|tel|ph)\b", re.I
+    )
     for line in p1_lines:
         phrases = merge_horizontal_phrases(line, gap_factor=1.35)
         line_y = min(b.bbox[1] for b in phrases)
@@ -461,10 +474,14 @@ def parse_pharmacy_invoice(
                     po_number = token
                     header_evidence["po_number"] = _make_evidence(val, 1, bbox, conf, 0.9)
 
+        if any(b.bbox[0] < page1.width * 0.5 and re.match(r"^(?:bill to|ship to|buyer)\b", b.text.strip(), re.I) for b in phrases):
+            buyer_section = True
         # Supplier name: first business block on left/top that isn't a generic label or invoice metadata
-        if supplier_name is None:
+        if supplier_name is None and not buyer_section:
             for blk in phrases:
-                txt = blk.text.strip()
+                txt = re.sub(r"^(?:sold by|supplier name|seller name)\s*[:\-]?\s+", "", blk.text.strip(), flags=re.I)
+                if non_supplier.match(txt.lstrip("(")) or GSTIN_REGEX.search(txt.upper()) or blk.bbox[0] > page1.width * 0.65:
+                    continue
                 if (
                     len(txt) >= 4
                     and not ignore_title_re.match(txt)
@@ -479,13 +496,14 @@ def parse_pharmacy_invoice(
                         txt, 1, list(blk.bbox), blk.confidence, 0.88
                     )
                     break
-        elif line_y < table_start_y:
+        elif supplier_name and not buyer_section and line_y < table_start_y:
             # Capture address blocks on the left side under supplier name
             for blk in phrases:
                 txt = blk.text.strip()
                 if (
                     blk.bbox[0] < page1.width * 0.55
                     and len(txt) >= 5
+                    and (not non_supplier.match(txt.lstrip("(")) or re.match(r"^(?:registered )?address\b", txt, re.I))
                     and "GSTIN" not in txt.upper()
                     and not inv_no_re.search(txt)
                     and not inv_dt_re.search(txt)
@@ -530,8 +548,13 @@ def parse_pharmacy_invoice(
     round_off: Decimal | None = None
     grand_total: Decimal | None = None
 
+    total_rank = 0
+    total_label = re.compile(
+        r"\b(grand\s*total|net\s*(?:amount\s*)?payable|payable\s*(?:amount|amt)|invoice\s*total|net\s*(?:amount|amt))\b"
+        r"\.?\s*[:=]?\s*(?:\(INR\)|INR|₹|Rs\.?)?\s*([+-]?\d[\d,]*(?:\.\d{1,2})?)(?![\d.%])", re.I
+    )
     for page in ocr_output.pages:
-        p_lines = group_blocks_into_lines(page.blocks or [])
+        p_lines = p1_lines if page is page1 else group_blocks_into_lines(page.blocks or [])
         for line in p_lines:
             line_text = " ".join(b.text.strip() for b in line)
             line_box = [
@@ -586,6 +609,15 @@ def parse_pharmacy_invoice(
                         m_igst.group(0), page.page_number, line_box, avg_c, 0.92, normalized_value=val
                     )
 
+            for total in total_label.finditer(line_text):
+                rank = 1 if re.fullmatch(r"net\s*(?:amount|amt)", total[1], re.I) else 2
+                if rank >= total_rank:
+                    grand_total = parse_indian_decimal(total[2])
+                    total_rank = rank
+                    header_evidence["grand_total"] = _make_evidence(
+                        total[0], page.page_number, line_box, avg_c, 0.95 if rank == 2 else 0.8, grand_total
+                    )
+
             if re.search(r"\b(?:Taxable\s*(?:Amount|Value)|Sub\s*Total|Subtotal)\b", line_text, re.IGNORECASE):
                 val = _extract_last_amount(line_text)
                 if val is not None:
@@ -601,11 +633,6 @@ def parse_pharmacy_invoice(
                 if val is not None:
                     round_off = val
                     header_evidence["round_off"] = _make_evidence(line_text, page.page_number, line_box, avg_c, 0.9)
-            elif re.search(r"\b(?:Grand\s*Total|Net\s*(?:Amount\s*)?Payable|Invoice\s*Total)\b", line_text, re.IGNORECASE):
-                val = _extract_last_amount(line_text)
-                if val is not None:
-                    grand_total = val
-                    header_evidence["grand_total"] = _make_evidence(line_text, page.page_number, line_box, avg_c, 0.95)
 
     payment_details = " | ".join(payment_lines) if payment_lines else None
 
@@ -620,6 +647,11 @@ def parse_pharmacy_invoice(
             field_name, rate_type = _classify_header_column(hdr, tpl.column_overrides)
             if field_name:
                 col_map[idx] = (field_name, rate_type)
+
+        if not any(name == "line_amount" for name, _ in col_map.values()):
+            for idx, (name, _) in col_map.items():
+                if name == "taxable_line":
+                    col_map[idx] = ("line_amount", None)
 
         for row in merged_table.rows:
             extracted: dict[str, Any] = {}
@@ -649,6 +681,8 @@ def parse_pharmacy_invoice(
                 if rate_type and field_name == "purchase_rate":
                     cell_evidence["rate_type"] = rate_type
 
+            if not extracted:
+                continue
             # Multi-line product name / manufacturer continuation check:
             # Merge ONLY if row has product_name/manufacturer text and ZERO batch/expiry/qty/price fields.
             has_core_metrics = any(

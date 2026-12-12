@@ -105,3 +105,20 @@ def test_duplicate_invoice_detection(tmp_path: Path, monkeypatch):
     finally:
         db.close()
         database.engine.dispose()
+
+
+def test_discount_already_deducted(tmp_path, monkeypatch):
+    db = _setup_db(tmp_path, monkeypatch)
+    try:
+        inv = Invoice(file_hash="fixture", original_filename="f.pdf", file_path="f.pdf",
+                      mime_type="application/pdf", taxable_amount=Decimal("2802.55"),
+                      cgst_amount=Decimal("124.73"), sgst_amount=Decimal("124.73"),
+                      discount_amount=Decimal("224.75"), round_off=Decimal("-0.01"),
+                      grand_total=Decimal("3052.00"))
+        inv.header_evidence_json = json.dumps({"taxable_amount": {"raw_value": "Taxable value 2802.55"}})
+        assert "GRAND_TOTAL_MISMATCH" not in {w.code for w in validate_invoice(db, inv)}
+        inv.grand_total = Decimal("2827.25")
+        assert "GRAND_TOTAL_MISMATCH" in {w.code for w in validate_invoice(db, inv)}
+    finally:
+        db.close()
+        database.engine.dispose()

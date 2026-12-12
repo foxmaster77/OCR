@@ -2,6 +2,7 @@ import calendar
 from datetime import date, datetime
 from decimal import Decimal
 import json
+import re
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -334,6 +335,15 @@ def validate_invoice(db: Session, invoice: Invoice) -> list[ValidationWarning]:
         igst = Decimal(invoice.igst_amount or 0)
         disc = Decimal(invoice.discount_amount or 0)
         rnd = Decimal(invoice.round_off or 0)
+        # An explicitly labelled taxable value is already net of discount.
+        # Preserve the existing calculation for a generic subtotal.
+        try:
+            evidence = json.loads(invoice.header_evidence_json or "{}")
+        except (ValueError, TypeError):
+            evidence = {}
+        taxable = evidence.get("taxable_amount") if isinstance(evidence, dict) else None
+        if isinstance(taxable, dict) and re.search(r"\btaxable\s*(?:amount|value)\b", str(taxable.get("raw_value")), re.I):
+            disc = Decimal(0)
         computed_total = _q(Decimal(invoice.taxable_amount) + cgst + sgst + igst - disc + rnd)
         grand_q = _q(Decimal(invoice.grand_total))
         if abs(computed_total - grand_q) > Decimal("1.00"):
